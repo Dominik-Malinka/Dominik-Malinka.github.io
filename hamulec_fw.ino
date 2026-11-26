@@ -3,18 +3,58 @@
 //  Płytka:     Seeed Studio XIAO ESP32-S3 (rdzeń Arduino-ESP32 3.x)
 //  Biblioteka: NimBLE-Arduino 2.x (autor: h2zero)
 //
-//  Połączenia (zgodnie z planem płytki):
+//  Połączenia (zgodnie ze schematem wykonanej płytki):
 //    D0  – środek dzielnika napięcia baterii 2 x 100 kΩ (+100 nF do GND)
-//    D1  – HX711 DT          D3 – HX711 SCK
-//    D4  – sterownik silnika IN1 (PWM)   D5 – sterownik silnika IN2 (PWM)
-//    D8  – enkoder kanał A   D9 – enkoder kanał B
-//  Sterownik silnika: dwuwejściowy mostek H (np. DRV8833, MX1508).
-//  HX711: wejście RATE podłączone do VCC (80 próbek/s).
+//    D1  – enkoder kanał C1 (A)          D7 – enkoder kanał C2 (B)
+//    D2  – DRV8838 EN (PWM)              D3 – DRV8838 PH (kierunek)
+//    D8  – HX711 SCK                     D9 – HX711 DT
+//  Sterownik silnika: Pololu DRV8838 w trybie PHASE/ENABLE (SLP podciągnięty na module).
+//  HX711: liczba próbek/s zależy od wejścia RATE modułu (10 lub 80) – widać ją w aplikacji.
+//  Ustawienie płytki w Arduino IDE: „USB CDC On Boot: Enabled” (Serial przez USB),
+//  bo D7 = GPIO44 to wejście RX portu UART0, tu wykorzystane przez enkoder.
 //
 //  Konwencja znaków: duty > 0 = dokręcanie hamulca, duty < 0 = luzowanie.
 //  Pozycja enkodera rośnie przy dokręcaniu (w razie potrzeby komendy MINV/EINV).
 //
 //  Komendy można wysyłać przez BLE albo przez Serial Monitor (115200, Enter).
+//
+//  Zmiany 1.1 (względem 1.0, uzgodnione dla strony v1.4):
+//  - usunięto zdarzenia I6–I17, W42–W45, W47–W50, E81, E86, E87 wraz ze
+//    zmiennymi służącymi tylko do nich; same funkcje (tarowanie, kalibracja,
+//    limity, bazowanie, komendy) działają jak wcześniej, tylko bez komunikatu,
+//  - po zakończeniu tarowania/kalibracji od razu odświeżana jest
+//    charakterystyka ustawień (wcześniej najpóźniej po 2 s).
+//
+//  Zmiany 1.2 (strona v1.6):
+//  - piny zgodne z wykonaną płytką (w 1.1 były z planu dla sterownika dwuwejściowego),
+//  - sterowanie DRV8838: EN = PWM, PH = kierunek, zatrzymanie = EN w stanie niskim
+//    (w 1.1 zatrzymanie ustawiało stan wysoki na obu wejściach, co dla DRV8838
+//    oznaczało obrót z pełną prędkością),
+//  - odczyt enkodera także z GPIO 32–48 (kanał C2 na D7 = GPIO44),
+//  - drugi algorytm trybu automatycznego: progowo-przyrostowy z histerezą
+//    (komenda ALG 1, nastawy DON, DOFF, STEP, PAUSE, TUP), zdarzenie E88.
+//
+//  WARIANT HYBRYDOWY 1.3H (strona v1.7H) – wersja do oceny, obok 1.2:
+//  - jeden tryb automatyczny: powyżej wartości zadanej luzuje regulator PI,
+//    poniżej progu F_L,on dokręca algorytm progowo-przyrostowy (kroki z przerwą,
+//    histereza do F_L,off); pomiędzy nastawa się nie zmienia. Luzowanie ma
+//    pierwszeństwo i przerywa krok dokręcania. Usunięto komendy ALG i TUP oraz E88.
+//  - dokręcanie do położenia z chwili włączenia trybu (nastawa wędkarza) jest zawsze
+//    dozwolone; ponad nie tylko przy zgodzie (komenda ZG: 0 – nigdy, 1 – zawsze,
+//    do prób, 2 – gdy siła wskazuje poślizg szpuli wg charakterystyki hamulca)
+//    i tylko do znanego limitu (charakterystyka: położenie, w którym szacowana siła
+//    hamowania = wartość zadana; bez niej PMAX).
+//  - charakterystyka hamulca: do 8 punktów (położenie, siła ruszenia szpuli)
+//    zapisywanych komendą DPT, kasowanych DCLR; zdarzenia I6, W47, W48.
+//  - narzędzia do testów: STREAM 1/0 – każda próbka HX711 na port USB (linie "S;..."),
+//    MK 1/0 – znacznik (np. „szpula się kręci”) dopisywany do tych linii.
+//
+//  Zmiany 1.4H (strona v1.8H):
+//  - siła w niutonach: F = G * (odczyt - offset) / scale, G = 9,81 m/s^2; kalibracja nadal
+//    ciężarkiem o masie podanej w kg (CAL), więc scale to jednostki surowe na 1 kg masy,
+//  - wartość zadana, siła maksymalna, progi, nastawy DON/DOFF, punkty charakterystyki,
+//    telemetria (0,01 N) i zdarzenia w N; Kp w %/N, Ki w %/(N*s),
+//  - nowe klucze NVS dla wielkości w N (stare nastawy w kg są pomijane, kalibracja zostaje).
 // =====================================================================
 
 #include <Arduino.h>
@@ -22,17 +62,18 @@
 #include <Preferences.h>
 #include "soc/gpio_reg.h"
 
-#define FW_VERSION "1.0"
+#define FW_VERSION "1.4H"
+
+static const float G_ACC = 9.81f;     // m/s^2 – przeliczenie masy ciężarka kalibracyjnego na siłę
 
 // ----------------------------- PINY ----------------------------------
-static const uint8_t PIN_BAT    = D0;
-static const uint8_t PIN_HX_DT  = D1;
-static const uint8_t PIN_HX_SCK = D3;
-static const uint8_t PIN_M_IN1  = D4;
-static const uint8_t PIN_M_IN2  = D5;
-static const uint8_t PIN_ENC_A  = D8;
-static const uint8_t PIN_ENC_B  = D9;
-static_assert(D8 < 32 && D9 < 32, "Enkoder musi byc na GPIO 0-31 (odczyt z GPIO_IN_REG)");
+static const uint8_t PIN_BAT    = D0;   // GPIO1
+static const uint8_t PIN_ENC_A  = D1;   // GPIO2
+static const uint8_t PIN_ENC_B  = D7;   // GPIO44
+static const uint8_t PIN_M_EN   = D2;   // GPIO3, PWM
+static const uint8_t PIN_M_PH   = D3;   // GPIO4, kierunek
+static const uint8_t PIN_HX_SCK = D8;   // GPIO7
+static const uint8_t PIN_HX_DT  = D9;   // GPIO8
 
 // ----------------------------- BLE UUID ------------------------------
 #define UUID_SVC "6a4e0001-6c2b-4f5e-9a3d-1f0c2b7e9a10"
@@ -44,25 +85,16 @@ static_assert(D8 < 32 && D9 < 32, "Enkoder musi byc na GPIO 0-31 (odczyt z GPIO_
 // ----------------------------- KODY ZDARZEŃ --------------------------
 // 1–39 informacje, 40–79 ostrzeżenia, 80–119 błędy (opisy w aplikacji)
 enum : uint8_t {
-  I_BOOT = 1, I_BLE_CONN = 2, I_BLE_DISC = 3, I_MODE_MAN = 4, I_MODE_AUTO = 5,
-  I_TARE = 6, I_CAL = 7, I_ZERO = 8, I_PMAX = 9, I_PCLR = 10, I_HOME_START = 11,
-  I_HOME_DONE = 12, I_POS_RESTORED = 13, I_SETTING = 14, I_STOP = 15, I_HX_OK = 16,
-  I_ERR_CLEARED = 17,
-  W_BAT_LOW = 40, W_OVERLOAD = 41, W_AT_MIN = 42, W_AT_MAX = 43, W_NO_LIMITS = 44,
-  W_HX_SLOW = 45, W_JOG_TIMEOUT = 46, W_CMD_UNKNOWN = 47, W_CMD_BAD_ARG = 48,
-  W_NO_ZERO = 49, W_MODE_BLOCKED = 50,
-  E_HX_TIMEOUT = 80, E_HX_SAT = 81, E_NOT_CAL = 82, E_STALL = 83, E_ENC_DIR = 84,
-  E_BAT_CRIT = 85, E_HOME_TIMEOUT = 86, E_CAL_FAIL = 87
+  I_BOOT = 1, I_BLE_CONN = 2, I_BLE_DISC = 3, I_MODE_MAN = 4, I_MODE_AUTO = 5, I_DMAP_PT = 6,
+  W_BAT_LOW = 40, W_OVERLOAD = 41, W_JOG_TIMEOUT = 46, W_DMAP_BAD = 47, W_DMAP_PT = 48,
+  E_HX_TIMEOUT = 80, E_NOT_CAL = 82, E_STALL = 83, E_ENC_DIR = 84, E_BAT_CRIT = 85
 };
-// identyfikatory ustawień w zdarzeniu I_SETTING
-enum : uint8_t { S_TGT = 1, S_FMAX, S_THR, S_KP, S_KI, S_MAXD, S_BCAL, S_MINV, S_EINV };
 
 // ----------------------------- PARAMETRY STAŁE -----------------------
 static const uint32_t PWM_FREQ   = 20000;
 static const uint8_t  PWM_BITS   = 10;
 static const int      PWM_MAX    = (1 << PWM_BITS) - 1;
 static const int      MIN_DUTY   = 25;     // % – minimum, przy którym silnik rusza
-static const int      RET_DUTY   = 35;     // % – powrót do ustawienia bazowego w trybie auto
 static const int      HOME_DUTY  = 35;     // % – bazowanie
 static const int32_t  POS_TOL    = 5;      // imp. – tolerancja pozycji bazowej
 static const uint32_t CTRL_MS    = 20;     // okres regulatora (50 Hz)
@@ -76,42 +108,93 @@ static const int      AVG_N      = 40;     // próbki do tarowania/kalibracji (~
 // ----------------------------- USTAWIENIA (NVS) ----------------------
 struct Settings {
   int32_t offset = 0;      // odczyt HX711 bez obciążenia
-  float   scale  = 0;      // jednostki surowe na 1 kg napięcia żyłki (0 = brak kalibracji)
-  float   target = 2.0f;   // kg – wartość zadana w trybie auto
-  float   fmax   = 4.0f;   // kg – siła maksymalna (bezpieczeństwo)
-  float   thr    = 0.3f;   // kg – próg napięcia żyłki
-  float   kp     = 40.0f;  // %/kg
-  float   ki     = 20.0f;  // %/(kg*s)
+  float   scale  = 0;      // jednostki surowe na 1 kg masy ciężarka kalibracyjnego (0 = brak kalibracji)
+  float   target = 20.0f;  // N – wartość zadana w trybie auto
+  float   fmax   = 40.0f;  // N – siła maksymalna (bezpieczeństwo)
+  float   thr    = 3.0f;   // N – próg napięcia żyłki
+  float   kp     = 4.0f;   // %/N
+  float   ki     = 2.0f;   // %/(N*s)
   uint8_t maxd   = 80;     // % – maks. wypełnienie PWM
   int32_t pmax   = 0;      // imp. – górny limit pozycji (0 = brak limitów)
   float   bcal   = 1.0f;   // korekta pomiaru baterii
   bool    minv   = false;  // odwrócenie kierunku silnika
   bool    einv   = false;  // odwrócenie kierunku enkodera
+  float   don    = 3.0f;   // N – odległość progu rozpoczęcia dokręcania od wartości zadanej
+  float   doff   = 1.0f;   // N – odległość progu końca dokręcania od wartości zadanej (doff < don)
+  int32_t step   = 200;    // imp. – przyrost położenia pokrętła w jednym kroku dokręcania
+  uint16_t pause = 400;    // ms – przerwa po zatrzymaniu ruchu przed kolejnym krokiem
+  uint8_t zg     = 0;      // zgoda na dokręcanie ponad nastawę wędkarza: 0 nigdy, 1 zawsze, 2 wg charakterystyki
+  float   slk    = 0.85f;  // poślizg, gdy F >= slk * szacowana siła hamowania (ZG 2)
 } S;
 
+// charakterystyka hamulca: siła, przy której szpula rusza, w funkcji położenia pokrętła
+static const int DM_N = 8;
+struct DMap { uint8_t n = 0; int32_t pos[DM_N]; float f[DM_N]; } DM;
+bool dmValid = false;            // co najmniej 2 punkty, siła niemalejąca z położeniem
+
 Preferences prefs;
+void updateCfg();                 // definicja w części BLE, używana też po tarowaniu/kalibracji
 
 void saveSettings() {
   prefs.putInt("off", S.offset);   prefs.putFloat("scale", S.scale);
-  prefs.putFloat("tgt", S.target); prefs.putFloat("fmax", S.fmax);
-  prefs.putFloat("thr", S.thr);    prefs.putFloat("kp", S.kp);
-  prefs.putFloat("ki", S.ki);      prefs.putUChar("maxd", S.maxd);
+  prefs.putFloat("tgtN", S.target); prefs.putFloat("fmaxN", S.fmax);
+  prefs.putFloat("thrN", S.thr);   prefs.putFloat("kpN", S.kp);
+  prefs.putFloat("kiN", S.ki);     prefs.putUChar("maxd", S.maxd);
   prefs.putInt("pmax", S.pmax);    prefs.putFloat("bcal", S.bcal);
   prefs.putBool("minv", S.minv);   prefs.putBool("einv", S.einv);
+  prefs.putFloat("donN", S.don);
+  prefs.putFloat("doffN", S.doff); prefs.putInt("step", S.step);
+  prefs.putUShort("pause", S.pause); prefs.putUChar("zg", S.zg);
+  prefs.putFloat("slk", S.slk);
 }
 void loadSettings() {
   S.offset = prefs.getInt("off", S.offset);   S.scale  = prefs.getFloat("scale", S.scale);
-  S.target = prefs.getFloat("tgt", S.target); S.fmax   = prefs.getFloat("fmax", S.fmax);
-  S.thr    = prefs.getFloat("thr", S.thr);    S.kp     = prefs.getFloat("kp", S.kp);
-  S.ki     = prefs.getFloat("ki", S.ki);      S.maxd   = prefs.getUChar("maxd", S.maxd);
+  S.target = prefs.getFloat("tgtN", S.target); S.fmax  = prefs.getFloat("fmaxN", S.fmax);
+  S.thr    = prefs.getFloat("thrN", S.thr);   S.kp     = prefs.getFloat("kpN", S.kp);
+  S.ki     = prefs.getFloat("kiN", S.ki);     S.maxd   = prefs.getUChar("maxd", S.maxd);
   S.pmax   = prefs.getInt("pmax", S.pmax);    S.bcal   = prefs.getFloat("bcal", S.bcal);
   S.minv   = prefs.getBool("minv", S.minv);   S.einv   = prefs.getBool("einv", S.einv);
+  S.don    = prefs.getFloat("donN", S.don);
+  S.doff   = prefs.getFloat("doffN", S.doff); S.step   = prefs.getInt("step", S.step);
+  S.pause  = prefs.getUShort("pause", S.pause); S.zg   = prefs.getUChar("zg", S.zg);
+  S.slk    = prefs.getFloat("slk", S.slk);
 }
 bool calibrated() { return fabsf(S.scale) > 1.0f; }
 
+// ---- charakterystyka hamulca ----
+void dmCheck() {
+  dmValid = DM.n >= 2;
+  for (int i = 1; i < DM.n; i++) if (DM.pos[i] <= DM.pos[i - 1] || DM.f[i] < DM.f[i - 1]) dmValid = false;
+}
+void dmSave() { prefs.putBytes("dmapN", &DM, sizeof(DM)); }
+void dmLoad() {
+  if (prefs.getBytesLength("dmapN") == sizeof(DM)) prefs.getBytes("dmapN", &DM, sizeof(DM));
+  if (DM.n > DM_N) DM.n = 0;
+  dmCheck();
+}
+// szacowana siła hamowania dla położenia p (interpolacja liniowa, poza zakresem – wartość skrajna)
+float dragAt(int32_t p) {
+  if (!dmValid) return NAN;
+  if (p <= DM.pos[0]) return DM.f[0];
+  for (int i = 1; i < DM.n; i++)
+    if (p <= DM.pos[i]) return DM.f[i - 1] + (DM.f[i] - DM.f[i - 1]) * (float)(p - DM.pos[i - 1]) / (float)(DM.pos[i] - DM.pos[i - 1]);
+  return DM.f[DM.n - 1];
+}
+// położenie, przy którym szacowana siła hamowania równa się f (bez wychodzenia poza zmierzony zakres)
+int32_t posForDrag(float f) {
+  if (f <= DM.f[0]) return DM.pos[0];
+  for (int i = 1; i < DM.n; i++)
+    if (f <= DM.f[i]) {
+      float df = DM.f[i] - DM.f[i - 1];
+      if (df <= 0) return DM.pos[i - 1];
+      return DM.pos[i - 1] + (int32_t)lroundf((f - DM.f[i - 1]) / df * (float)(DM.pos[i] - DM.pos[i - 1]));
+    }
+  return DM.pos[DM.n - 1];
+}
+
 // ----------------------------- STAN -----------------------------------
 enum : uint8_t { MODE_MAN = 0, MODE_AUTO = 1, MODE_HOME = 2 };
-enum : uint8_t { REG_NONE = 0, REG_IDLE = 1, REG_HOLD = 2, REG_LOOSEN = 3, REG_RETURN = 4, REG_OVERLOAD = 5 };
+enum : uint8_t { REG_NONE = 0, REG_IDLE = 1, REG_HOLD = 2, REG_LOOSEN = 3, REG_RETURN = 4, REG_OVERLOAD = 5, REG_TIGHTEN = 6 };
 
 uint8_t  mode = MODE_MAN;
 uint8_t  regState = REG_NONE;
@@ -123,7 +206,7 @@ bool     zeroKnown = false;
 bool     overload = false;
 uint8_t  activeErr = 0;
 
-float    force = 0;           // kg
+float    force = 0;           // N
 int32_t  rawFilt = 0;
 bool     hxOk = false;
 bool     hxSat = false;
@@ -158,9 +241,11 @@ volatile uint8_t encPrev = 0;
 portMUX_TYPE encMux = portMUX_INITIALIZER_UNLOCKED;
 static const DRAM_ATTR int8_t QDEC[16] = {0,-1,1,0, 1,0,0,-1, -1,0,0,1, 0,1,-1,0};
 
+static inline uint32_t IRAM_ATTR gpioIn(uint8_t g) {   // odczyt bezpieczny także przy wyłączonym cache flash
+  return g < 32 ? (REG_READ(GPIO_IN_REG) >> g) & 1 : (REG_READ(GPIO_IN1_REG) >> (g - 32)) & 1;
+}
 static inline uint8_t IRAM_ATTR encReadAB() {
-  uint32_t in = REG_READ(GPIO_IN_REG);       // odczyt bezpieczny także przy wyłączonym cache flash
-  return (((in >> PIN_ENC_A) & 1) << 1) | ((in >> PIN_ENC_B) & 1);
+  return (uint8_t)((gpioIn(PIN_ENC_A) << 1) | gpioIn(PIN_ENC_B));
 }
 void IRAM_ATTR encISR() {
   uint8_t s = encReadAB();
@@ -179,24 +264,24 @@ void encSet(int32_t v) {
 
 // ----------------------------- SILNIK ---------------------------------
 #if ESP_ARDUINO_VERSION_MAJOR >= 3
-void pwmInit() { ledcAttach(PIN_M_IN1, PWM_FREQ, PWM_BITS); ledcAttach(PIN_M_IN2, PWM_FREQ, PWM_BITS); }
-void pwmOut(uint8_t pin, int v) { ledcWrite(pin, v); }
+void pwmInit() { ledcAttach(PIN_M_EN, PWM_FREQ, PWM_BITS); }
+void pwmOut(int v) { ledcWrite(PIN_M_EN, v); }
 #else
-void pwmInit() {
-  ledcSetup(0, PWM_FREQ, PWM_BITS); ledcSetup(1, PWM_FREQ, PWM_BITS);
-  ledcAttachPin(PIN_M_IN1, 0); ledcAttachPin(PIN_M_IN2, 1);
-}
-void pwmOut(uint8_t pin, int v) { ledcWrite(pin == PIN_M_IN1 ? 0 : 1, v); }
+void pwmInit() { ledcSetup(0, PWM_FREQ, PWM_BITS); ledcAttachPin(PIN_M_EN, 0); }
+void pwmOut(int v) { ledcWrite(0, v); }
 #endif
 
+// DRV8838 (PHASE/ENABLE): EN = 0 – oba wyjścia w stanie niskim (hamowanie silnika),
+// EN = PWM – obrót z prędkością zależną od wypełnienia, kierunek wybiera PH.
+uint32_t lastMotorMs = 0;        // ostatnia chwila pracy silnika (okno szczytu siły zaczyna się po niej)
 void motorSet(int duty) {
   duty = constrain(duty, -100, 100);
   motorDuty = duty;
+  if (duty != 0) lastMotorMs = millis();
   int d = S.minv ? -duty : duty;
-  int v = abs(d) * PWM_MAX / 100;
-  if (d > 0)      { pwmOut(PIN_M_IN1, v); pwmOut(PIN_M_IN2, 0); }
-  else if (d < 0) { pwmOut(PIN_M_IN1, 0); pwmOut(PIN_M_IN2, v); }
-  else            { pwmOut(PIN_M_IN1, PWM_MAX); pwmOut(PIN_M_IN2, PWM_MAX); } // hamowanie silnika
+  if (d == 0) { pwmOut(0); return; }
+  digitalWrite(PIN_M_PH, d < 0 ? HIGH : LOW);
+  pwmOut(abs(d) * PWM_MAX / 100);
 }
 
 // ----------------------------- HX711 ----------------------------------
@@ -223,8 +308,27 @@ uint8_t avgOp = OP_NONE; int avgCnt = 0; int64_t avgAcc = 0; float calMass = 0;
 
 int32_t med3[3]; uint8_t medI = 0; bool medFull = false;
 float   emaRaw = 0; bool emaInit = false;
-uint16_t spsCount = 0; uint32_t spsT0 = 0; bool spsWarned = false;
-uint32_t lastSatLog = 0;
+uint16_t spsCount = 0; uint32_t spsT0 = 0;
+bool     hxNew = false;          // nowa, poprawna próbka siły (dla algorytmu progowo-przyrostowego)
+
+// największa siła z ostatnich 10 s, ale tylko od ostatniego ruchu silnika (do zapisu punktu
+// charakterystyki): 100 przedziałów po 100 ms
+static const int PK_N = 100;
+float    pkMax[PK_N]; uint32_t pkId[PK_N];
+void peakAdd(uint32_t now, float f) {
+  uint32_t id = now / 100; int k = id % PK_N;
+  if (pkId[k] != id) { pkId[k] = id; pkMax[k] = f; } else if (f > pkMax[k]) pkMax[k] = f;
+}
+float peakLast(uint32_t now) {
+  uint32_t id = now / 100, idMin = lastMotorMs / 100 + 1; float m = NAN;
+  if (id >= (uint32_t)PK_N && id - PK_N + 1 > idMin) idMin = id - PK_N + 1;
+  for (int k = 0; k < PK_N; k++)
+    if (pkId[k] >= idMin && pkId[k] <= id && (isnan(m) || pkMax[k] > m)) m = pkMax[k];
+  return m;
+}
+
+// narzędzia do testów: każda próbka na port USB i znacznik ustawiany z aplikacji
+bool streamOn = false, marker = false;
 
 void hxStep() {
   uint32_t now = millis();
@@ -233,12 +337,11 @@ void hxStep() {
     lastHxMs = now; spsCount++;
     bool sat = (r >= 0x7FFFFF || r <= -0x800000);
     if (sat) {
-      if (now - lastSatLog > 5000) { logEv(E_HX_SAT, r); lastSatLog = now; }
       hxSat = true; hxOk = false;
       return;
     }
     hxSat = false;
-    if (!hxOk) { hxOk = true; if (now > 2000) logEv(I_HX_OK); }
+    hxOk = true;
 
     // mediana z 3 próbek (usuwa pojedyncze zakłócenia) + filtr wykładniczy
     med3[medI] = r; medI = (medI + 1) % 3; if (medI == 0) medFull = true;
@@ -249,20 +352,29 @@ void hxStep() {
     }
     if (!emaInit) { emaRaw = m; emaInit = true; } else emaRaw += 0.35f * (m - emaRaw);
     rawFilt = (int32_t)emaRaw;
-    force = calibrated() ? (emaRaw - S.offset) / S.scale : 0;
+    force = calibrated() ? G_ACC * (emaRaw - S.offset) / S.scale : 0;
+    hxNew = true;
+    if (calibrated()) peakAdd(now, force);
+    if (streamOn) {  // czas ms; surowy odczyt; siła N; położenie imp.; wypełnienie %; tryb; stan regulatora;
+                     // znacznik; szacowana siła hamowania N (-1 = brak charakterystyki lub zera)
+      int32_t p = encGet();
+      float fh = (dmValid && zeroKnown) ? dragAt(p) : -1.0f;
+      Serial.printf("S;%lu;%ld;%.3f;%ld;%d;%u;%u;%d;%.3f\n", (unsigned long)now, (long)r, force, (long)p,
+                    motorDuty, mode, regState, marker ? 1 : 0, fh);
+    }
 
     if (avgOp != OP_NONE) {
       avgAcc += m; avgCnt++;
       if (avgCnt >= AVG_N) {
         int32_t avg = (int32_t)(avgAcc / avgCnt);
         if (avgOp == OP_TARE) {
-          S.offset = avg; saveSettings(); logEv(I_TARE, avg);
+          S.offset = avg; saveSettings();
         } else {
           float sc = (avg - S.offset) / calMass;
-          if (fabsf(sc) < 50.0f) logEv(E_CAL_FAIL, (int32_t)sc);   // za mała zmiana sygnału
-          else { S.scale = sc; saveSettings(); logEv(I_CAL, (int32_t)sc); }
+          if (fabsf(sc) >= 50.0f) { S.scale = sc; saveSettings(); }   // za mała zmiana sygnału: bez zmian
         }
         avgOp = OP_NONE;
+        updateCfg();
       }
     }
   } else if (hxOk && now - lastHxMs > HX_TIMEOUT_MS) {
@@ -273,7 +385,6 @@ void hxStep() {
 
   if (now - spsT0 >= 1000) {
     sps = spsCount; spsCount = 0; spsT0 = now;
-    if (!spsWarned && now > 3000 && sps > 0 && sps < 40) { logEv(W_HX_SLOW, sps); spsWarned = true; }
   }
 }
 
@@ -302,7 +413,6 @@ void batStep() {
 // ----------------------------- REGULACJA -------------------------------
 uint32_t lastMoveMs = 0; int32_t stallRefPos = 0; int stallDir = 0; uint32_t lastStallLog = 0;
 uint32_t dirStartMs = 0; int32_t dirStartPos = 0; int dirSign = 0;
-bool atMinLogged = false, atMaxLogged = false;
 int32_t lastPosForMove = 0; uint32_t lastPosChangeMs = 0;
 
 void stopAll(uint8_t errCode, int32_t val) {
@@ -314,31 +424,67 @@ void stopAll(uint8_t errCode, int32_t val) {
 
 int applyLimits(int duty, int32_t pos) {
   if (S.pmax <= 0 || !zeroKnown) return duty;
-  if (duty > 0 && pos >= S.pmax) { duty = 0; if (!atMaxLogged) { logEv(W_AT_MAX, pos); atMaxLogged = true; } }
-  else if (pos < S.pmax - POS_TOL) atMaxLogged = false;
-  if (duty < 0 && pos <= 0) { duty = 0; if (!atMinLogged) { logEv(W_AT_MIN, pos); atMinLogged = true; } }
-  else if (pos > POS_TOL) atMinLogged = false;
+  if (duty > 0 && pos >= S.pmax) duty = 0;
+  if (duty < 0 && pos <= 0) duty = 0;
   return duty;
 }
 
 int homeStep(int32_t pos) {
   uint32_t now = millis();
-  if (now - homeStart > 60000) { mode = MODE_MAN; logEv(E_HOME_TIMEOUT); return 0; }
+  if (now - homeStart > 60000) { mode = MODE_MAN; return 0; }       // brak oporu w ciągu 60 s
   if (pos != homeLastPos) { homeLastPos = pos; homeLastMove = now; }
   if (now - homeStart > 600 && now - homeLastMove > 300) {   // silnik stoi mimo zasilania: opór
     motorSet(0);
     encSet(0); zeroKnown = true;
     prefs.putInt("pos", 0); prefs.putBool("zk", true);
-    mode = MODE_MAN; logEv(I_HOME_DONE);
+    mode = MODE_MAN;
     return 0;
   }
   return -HOME_DUTY;
 }
 
-int autoStep(float dt, int32_t pos) {
-  float db = fmaxf(0.05f, 0.05f * S.target);       // strefa nieczułości
-  float e  = force - S.target;
+// ---- tryb automatyczny: luzowanie regulatorem PI, dokręcanie algorytmem progowo-przyrostowym ----
+// Strefy siły wokół wartości zadanej r (db – strefa nieczułości PI):
+//   F > r + db           – luzowanie PI (pierwszeństwo, przerywa krok dokręcania),
+//   F <= F_L,on = r-don  – początek serii dokręcania; seria trwa, dopóki F < F_L,off = r - doff,
+//   pomiędzy             – nastawa bez zmian.
+int8_t   q = 0;                  // seria dokręcania: 1 trwa, 0 brak
+bool     stepActive = false;     // trwa ruch do położenia docelowego u*
+int8_t   stepDir = 0;
+int32_t  stepTarget = 0;
+bool     anyStep = false;        // czy od włączenia trybu wykonano już krok
+uint32_t stepStopMs = 0;         // chwila zatrzymania ostatniego ruchu
+
+void hybReset() { q = 0; stepActive = false; stepDir = 0; anyStep = false; hxNew = false; integ = 0; }
+
+// czy szpula oddaje żyłkę wg charakterystyki: siła bliska szacowanej sile hamowania
+bool slipByMap(int32_t pos) {
+  if (!dmValid || !zeroKnown) return false;
+  float fh = dragAt(pos);
+  return fh > 0 && force >= S.slk * fh;
+}
+
+// górna granica położenia dla dokręcania: nastawa wędkarza, a przy zgodzie – znany limit
+int32_t tightenLimit(int32_t pos) {
+  bool z = force >= S.thr && (S.zg == 1 || (S.zg == 2 && slipByMap(pos)));
+  int32_t lim = basePos;
+  if (z && zeroKnown) {
+    int32_t up = INT32_MIN;
+    if (dmValid) up = posForDrag(S.target);              // hamulec nie mocniejszy niż wartość zadana
+    else if (S.pmax > 0) up = S.pmax;
+    if (S.pmax > 0 && up > S.pmax) up = S.pmax;
+    if (up > lim) lim = up;
+  }
+  return lim;
+}
+
+int hybStep(float dt, int32_t pos, uint32_t now) {
+  const float r = S.target;
+  float db = fmaxf(0.5f, 0.05f * r);               // strefa nieczułości regulatora PI
+  float e  = force - r;
   if (force > S.thr && e > db) {                   // siła za duża: luzuj (regulator PI)
+    if (stepActive) { stepActive = false; stepStopMs = now; }
+    q = 0;
     float imax = 100.0f / fmaxf(S.ki, 0.01f);      // ograniczenie całki
     integ = constrain(integ + e * dt, 0.0f, imax);
     regState = REG_LOOSEN;
@@ -346,12 +492,34 @@ int autoStep(float dt, int32_t pos) {
     return -(int)constrain(u, (float)MIN_DUTY, (float)S.maxd);
   }
   integ = 0;
-  if (pos < basePos - POS_TOL && (force < S.thr || e < -db)) {   // wróć do ustawienia bazowego
-    regState = REG_RETURN;
-    return RET_DUTY;
+
+  if (hxNew) {                                     // decyzja o dokręcaniu przy każdej nowej próbce
+    hxNew = false;
+    bool low = (q == 1) ? (force < r - S.doff) : (force <= r - S.don);
+    int32_t lim = tightenLimit(pos);
+    q = (low && lim > pos + POS_TOL) ? 1 : 0;
+    if (stepActive && q != 1) { stepActive = false; stepStopMs = now; }
+    if (!stepActive && q == 1 && (!anyStep || now - stepStopMs >= S.pause)) {
+      int32_t tgt = pos + S.step;                  // u* = u + Δu
+      if (tgt > lim) tgt = lim;
+      if (tgt - pos > POS_TOL) { stepTarget = tgt; stepDir = 1; stepActive = true; anyStep = true; }
+    }
   }
-  regState = (force > S.thr) ? REG_HOLD : REG_IDLE;
-  return 0;
+  if (q == 1) regState = (pos < basePos - POS_TOL) ? REG_RETURN : REG_TIGHTEN;
+  else regState = (force > S.thr) ? REG_HOLD : REG_IDLE;
+  if (!stepActive) return 0;
+  if (pos >= stepTarget - POS_TOL) { stepActive = false; stepStopMs = now; return 0; }   // cel osiągnięty
+  return (int)S.maxd;
+}
+
+// szybki nadzór kroku: wywoływany w każdym przebiegu pętli, żeby silnik zatrzymał się
+// blisko celu, a nie dopiero przy następnym wywołaniu regulatora (co 20 ms)
+void stepSupervise(uint32_t now) {
+  if (mode != MODE_AUTO || !stepActive) return;
+  int32_t pos = encGet();
+  if (stepDir > 0 ? pos >= stepTarget - POS_TOL : pos <= stepTarget + POS_TOL) {
+    motorSet(0); stepActive = false; stepStopMs = now;
+  }
 }
 
 void controlStep(float dt) {
@@ -374,11 +542,14 @@ void controlStep(float dt) {
 
   if (batCrit) duty = 0;
   else if (mode == MODE_HOME) duty = homeStep(pos);
-  else if (overload) { duty = -(int)S.maxd; regState = REG_OVERLOAD; }
+  else if (overload) {
+    duty = -(int)S.maxd; regState = REG_OVERLOAD;
+    if (stepActive) { stepActive = false; stepStopMs = now; }   // przeciążenie przerywa krok
+  }
   else if (mode == MODE_MAN) {
     duty = jogDuty;
     if (duty > 0 && forceOk && force > 0.9f * S.fmax) duty = 0;   // nie dokręcaj przy dużej sile
-  } else if (mode == MODE_AUTO) duty = autoStep(dt, pos);
+  } else if (mode == MODE_AUTO) duty = hybStep(dt, pos, now);
 
   if (mode != MODE_HOME) duty = applyLimits(duty, pos);
   motorSet(duty);
@@ -444,19 +615,25 @@ class CmdCB : public NimBLECharacteristicCallbacks {
 };
 
 void updateCfg() {
-  char b[400];
+  char b[512];
   int n = snprintf(b, sizeof(b),
     "{\"fw\":\"%s\",\"off\":%ld,\"scale\":%.3f,\"tgt\":%.2f,\"fmax\":%.2f,\"thr\":%.2f,"
     "\"kp\":%.1f,\"ki\":%.1f,\"maxd\":%u,\"pmax\":%ld,\"bcal\":%.4f,\"minv\":%d,\"einv\":%d,"
-    "\"sps\":%d,\"base\":%ld,\"zk\":%d}",
+    "\"sps\":%d,\"base\":%ld,\"zk\":%d,\"don\":%.2f,\"doff\":%.2f,\"step\":%ld,"
+    "\"pause\":%u,\"zg\":%u,\"slk\":%.2f,\"dmok\":%d,\"dm\":[",
     FW_VERSION, (long)S.offset, S.scale, S.target, S.fmax, S.thr, S.kp, S.ki, (unsigned)S.maxd,
-    (long)S.pmax, S.bcal, S.minv ? 1 : 0, S.einv ? 1 : 0, sps, (long)basePos, zeroKnown ? 1 : 0);
+    (long)S.pmax, S.bcal, S.minv ? 1 : 0, S.einv ? 1 : 0, sps, (long)basePos, zeroKnown ? 1 : 0,
+    S.don, S.doff, (long)S.step, (unsigned)S.pause, (unsigned)S.zg, S.slk, dmValid ? 1 : 0);
+  for (int i = 0; i < DM.n && n < (int)sizeof(b) - 24; i++)       // punkty charakterystyki [położenie, siła]
+    n += snprintf(b + n, sizeof(b) - n, "%s[%ld,%.2f]", i ? "," : "", (long)DM.pos[i], DM.f[i]);
+  n += snprintf(b + n, sizeof(b) - n, "]}");
+  if (n > (int)sizeof(b) - 1) n = sizeof(b) - 1;
   chCfg->setValue((uint8_t*)b, (size_t)n);
 }
 
 struct __attribute__((packed)) Tel {
   uint32_t t;      // ms od uruchomienia
-  int16_t  f;      // siła, 0,01 kg
+  int16_t  f;      // siła, 0,01 N
   int32_t  pos;    // pozycja pokrętła, impulsy enkodera
   uint16_t bat;    // napięcie baterii, mV
   uint8_t  mode;   // bity 0–3 tryb, bity 4–7 stan regulatora
@@ -519,7 +696,7 @@ void bleInit() {
 
 // ----------------------------- KOMENDY --------------------------------
 bool argIn(float a, float lo, float hi) {
-  if (isnan(a) || a < lo || a > hi) { logEv(W_CMD_BAD_ARG, (int32_t)(a * 100)); return false; }
+  if (isnan(a) || a < lo || a > hi) return false;
   return true;
 }
 
@@ -533,7 +710,7 @@ void handleCmd(char* s) {
   bool cfgChanged = false;
 
   if (!strcmp(name, "J")) {                         // J <duty>: ruch ręczny, odświeżany co ~200 ms
-    if (mode != MODE_MAN) { if (!isnan(a) && a != 0) logEv(W_MODE_BLOCKED, mode); return; }
+    if (mode != MODE_MAN) return;
     if (batCrit) return;
     jogDuty = isnan(a) ? 0 : constrain((int)a, -100, 100);
     if (jogDuty != 0 && abs(jogDuty) < MIN_DUTY) jogDuty = jogDuty > 0 ? MIN_DUTY : -MIN_DUTY;
@@ -543,50 +720,78 @@ void handleCmd(char* s) {
   else if (!strcmp(name, "MAN"))  { jogDuty = 0; integ = 0; if (mode != MODE_MAN) { mode = MODE_MAN; logEv(I_MODE_MAN, 0); } }
   else if (!strcmp(name, "AUTO")) {
     if (!calibrated()) { logEv(E_NOT_CAL); return; }
-    if (!hxOk || batCrit) { logEv(W_MODE_BLOCKED, batCrit ? 2 : 1); return; }
-    jogDuty = 0; integ = 0; basePos = encGet(); mode = MODE_AUTO;
+    if (!hxOk || batCrit) return;
+    jogDuty = 0; hybReset(); basePos = encGet(); mode = MODE_AUTO;     // nastawa wędkarza = położenie w chwili włączenia
     logEv(I_MODE_AUTO, (int32_t)(S.target * 100));
-    if (S.pmax <= 0 || !zeroKnown) logEv(W_NO_LIMITS);
     cfgChanged = true;
   }
-  else if (!strcmp(name, "STOP")) { jogDuty = 0; integ = 0; mode = MODE_MAN; motorSet(0); logEv(I_STOP); }
-  else if (!strcmp(name, "TGT"))  { if (argIn(a, 0.05f, S.fmax)) { S.target = a; cfgChanged = true; logEv(I_SETTING, S_TGT); } }
+  else if (!strcmp(name, "STOP")) { jogDuty = 0; integ = 0; mode = MODE_MAN; motorSet(0); }
+  else if (!strcmp(name, "TGT"))  { if (argIn(a, 0.5f, S.fmax)) { S.target = a; cfgChanged = true; } }
   else if (!strcmp(name, "FMAX")) {
-    if (argIn(a, 0.1f, 60.0f)) { S.fmax = a; if (S.target > a) S.target = a; cfgChanged = true; logEv(I_SETTING, S_FMAX); }
+    if (argIn(a, 1.0f, 300.0f)) { S.fmax = a; if (S.target > a) S.target = a; cfgChanged = true; }
   }
-  else if (!strcmp(name, "THR"))  { if (argIn(a, 0.0f, 5.0f))   { S.thr = a;  cfgChanged = true; logEv(I_SETTING, S_THR); } }
-  else if (!strcmp(name, "KP"))   { if (argIn(a, 0.0f, 500.0f)) { S.kp = a;   cfgChanged = true; logEv(I_SETTING, S_KP); } }
-  else if (!strcmp(name, "KI"))   { if (argIn(a, 0.0f, 500.0f)) { S.ki = a;   cfgChanged = true; logEv(I_SETTING, S_KI); } }
-  else if (!strcmp(name, "MAXD")) { if (argIn(a, 20.0f, 100.0f)) { S.maxd = (uint8_t)a; cfgChanged = true; logEv(I_SETTING, S_MAXD); } }
+  else if (!strcmp(name, "THR"))  { if (argIn(a, 0.0f, 50.0f))  { S.thr = a;  cfgChanged = true; } }
+  else if (!strcmp(name, "KP"))   { if (argIn(a, 0.0f, 500.0f)) { S.kp = a;   cfgChanged = true; } }
+  else if (!strcmp(name, "KI"))   { if (argIn(a, 0.0f, 500.0f)) { S.ki = a;   cfgChanged = true; } }
+  else if (!strcmp(name, "MAXD")) { if (argIn(a, 20.0f, 100.0f)) { S.maxd = (uint8_t)a; cfgChanged = true; } }
+  else if (!strcmp(name, "DON"))  { if (argIn(a, 0.2f, 50.0f) && a > S.doff) { S.don = a; cfgChanged = true; } }
+  else if (!strcmp(name, "DOFF")) { if (argIn(a, 0.0f, 50.0f) && a < S.don)  { S.doff = a; cfgChanged = true; } }
+  else if (!strcmp(name, "STEP")) { if (argIn(a, 10.0f, 20000.0f)) { S.step = (int32_t)a; cfgChanged = true; } }
+  else if (!strcmp(name, "PAUSE")) { if (argIn(a, 0.0f, 5000.0f)) { S.pause = (uint16_t)a; cfgChanged = true; } }
+  else if (!strcmp(name, "ZG"))   { if (argIn(a, 0.0f, 2.0f)) { S.zg = (uint8_t)lroundf(a); cfgChanged = true; } }
+  else if (!strcmp(name, "SLK"))  { if (argIn(a, 0.5f, 1.2f)) { S.slk = a; cfgChanged = true; } }
+  else if (!strcmp(name, "DPT")) {                  // punkt charakterystyki: bieżące położenie + największa siła
+                                                    // z ostatnich 10 s od zatrzymania silnika
+    float pk = peakLast(millis());
+    int why = 0;
+    if (mode != MODE_MAN) why = 1;
+    else if (!zeroKnown) why = 2;
+    else if (!calibrated()) why = 3;
+    else if (isnan(pk) || pk < fmaxf(S.thr, 1.0f)) why = 4;
+    if (why) { logEv(W_DMAP_PT, why); return; }
+    int32_t p = encGet();
+    int i = 0;
+    while (i < DM.n && DM.pos[i] < p - 50) i++;
+    if (i < DM.n && DM.pos[i] <= p + 50) { DM.pos[i] = p; DM.f[i] = pk; }       // to samo położenie (±50 imp.): zastąp
+    else {
+      if (DM.n >= DM_N) { logEv(W_DMAP_PT, 5); return; }
+      for (int j = DM.n; j > i; j--) { DM.pos[j] = DM.pos[j - 1]; DM.f[j] = DM.f[j - 1]; }
+      DM.pos[i] = p; DM.f[i] = pk; DM.n++;
+    }
+    dmCheck(); dmSave();
+    logEv(I_DMAP_PT, (int32_t)lroundf(pk * 100));
+    if (DM.n >= 2 && !dmValid) logEv(W_DMAP_BAD, DM.n);
+  }
+  else if (!strcmp(name, "DCLR")) { DM.n = 0; dmCheck(); dmSave(); }
+  else if (!strcmp(name, "STREAM")) { streamOn = !isnan(a) && a >= 0.5f; }
+  else if (!strcmp(name, "MK"))   { marker = !isnan(a) && a >= 0.5f; }
   else if (!strcmp(name, "TARE")) { avgOp = OP_TARE; avgCnt = 0; avgAcc = 0; }
   else if (!strcmp(name, "CAL"))  { if (argIn(a, 0.05f, 50.0f)) { calMass = a; avgOp = OP_CAL; avgCnt = 0; avgAcc = 0; } }
-  else if (!strcmp(name, "ZERO")) { encSet(0); zeroKnown = true; prefs.putInt("pos", 0); prefs.putBool("zk", true); logEv(I_ZERO); cfgChanged = true; }
+  else if (!strcmp(name, "ZERO")) { encSet(0); zeroKnown = true; prefs.putInt("pos", 0); prefs.putBool("zk", true); cfgChanged = true; }
   else if (!strcmp(name, "PMAX")) {
     int32_t p = encGet();
-    if (!zeroKnown) { logEv(W_NO_ZERO); return; }
-    if (p <= POS_TOL) { logEv(W_CMD_BAD_ARG, p); return; }
-    S.pmax = p; cfgChanged = true; logEv(I_PMAX, p);
+    if (!zeroKnown || p <= POS_TOL) return;          // najpierw zero; limit musi być powyżej zera
+    S.pmax = p; cfgChanged = true;
   }
-  else if (!strcmp(name, "PCLR")) { S.pmax = 0; cfgChanged = true; logEv(I_PCLR); }
+  else if (!strcmp(name, "PCLR")) { S.pmax = 0; cfgChanged = true; }
   else if (!strcmp(name, "HOME")) {
-    if (batCrit) { logEv(W_MODE_BLOCKED, 2); return; }
+    if (batCrit) return;
     jogDuty = 0; mode = MODE_HOME; homeStart = millis(); homeLastMove = homeStart; homeLastPos = encGet();
-    logEv(I_HOME_START);
   }
   else if (!strcmp(name, "BCAL")) {
     if (argIn(a, 2.5f, 4.5f) && batMv > 1000) {
       float uncal = batMv / S.bcal;
       S.bcal = a * 1000.0f / uncal; batMv = a * 1000.0f;
-      cfgChanged = true; logEv(I_SETTING, S_BCAL);
+      cfgChanged = true;
     }
   }
-  else if (!strcmp(name, "MINV")) { motorSet(0); S.minv = !S.minv; cfgChanged = true; logEv(I_SETTING, S_MINV); }
-  else if (!strcmp(name, "EINV")) { int32_t p = encGet(); S.einv = !S.einv; encSet(p); cfgChanged = true; logEv(I_SETTING, S_EINV); }
-  else if (!strcmp(name, "CLR"))  { activeErr = 0; logEv(I_ERR_CLEARED); }
+  else if (!strcmp(name, "MINV")) { motorSet(0); S.minv = !S.minv; cfgChanged = true; }
+  else if (!strcmp(name, "EINV")) { int32_t p = encGet(); S.einv = !S.einv; encSet(p); cfgChanged = true; }
+  else if (!strcmp(name, "CLR"))  { activeErr = 0; }
   else if (!strcmp(name, "LOGS")) { logNext = 0; }
   else if (!strcmp(name, "CFG"))  { /* tylko odświeżenie konfiguracji */ }
   else if (!strcmp(name, "RST"))  { restartReq = true; }
-  else { logEv(W_CMD_UNKNOWN); return; }
+  else return;                                      // nieznana komenda: ignorowana
 
   if (cfgChanged) saveSettings();
   updateCfg();
@@ -612,7 +817,9 @@ void setup() {
 
   prefs.begin("hamulec", false);
   loadSettings();
+  dmLoad();
 
+  pinMode(PIN_M_PH, OUTPUT); digitalWrite(PIN_M_PH, LOW);
   pwmInit(); motorSet(0);
 
   pinMode(PIN_ENC_A, INPUT_PULLUP); pinMode(PIN_ENC_B, INPUT_PULLUP);
@@ -629,7 +836,6 @@ void setup() {
   zeroKnown = prefs.getBool("zk", false);
   int32_t p = prefs.getInt("pos", 0);
   encSet(p); savedPos = p;
-  if (zeroKnown) logEv(I_POS_RESTORED, p);
 
   bleInit();
   lastJogMs = lastMoveMs = lastPosChangeMs = idleSince = millis();
@@ -654,6 +860,7 @@ void loop() {
   }
 
   if (now - lastCtrlMs >= CTRL_MS) { controlStep((now - lastCtrlMs) / 1000.0f); lastCtrlMs = now; }
+  stepSupervise(now);
   posSaveStep();
 
   if (bleConnected && now - lastTelMs >= TEL_MS) { sendTel(); lastTelMs = now; }
@@ -664,9 +871,9 @@ void loop() {
   bool led = activeErr ? ((now / 250) % 2) : bleConnected;
   digitalWrite(LED_BUILTIN, led ? LOW : HIGH);
 
-  if (now - lastPrintMs >= 1000) {
+  if (!streamOn && now - lastPrintMs >= 1000) {     // przy strumieniu próbek bez wiersza stanu
     lastPrintMs = now;
-    Serial.printf("F=%.2f kg raw=%ld pos=%ld bat=%.2f V tryb=%u reg=%u duty=%d sps=%d err=%u\n",
+    Serial.printf("F=%.2f N raw=%ld pos=%ld bat=%.2f V tryb=%u reg=%u duty=%d sps=%d err=%u\n",
                   force, (long)rawFilt, (long)encGet(), batMv / 1000.0f, mode, regState, motorDuty, sps, activeErr);
   }
 
