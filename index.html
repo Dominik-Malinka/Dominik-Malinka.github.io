@@ -5,37 +5,163 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hamulec</title>
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="icon" href="icons/icon-192.png">
-<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="theme-color" content="#edf2f1" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0d1f23" media="(prefers-color-scheme: dark)">
 <style>
-:root { color-scheme: light dark; font: 16px system-ui, sans-serif; }
-body { max-width: 620px; margin: 0 auto; padding: 8px 12px 90px; }
-button { font: inherit; min-height: 44px; padding: 0 12px; touch-action: manipulation; }
-[aria-selected=true], [aria-pressed=true], [aria-checked=true], .active { font-weight: bold; outline: 2px solid; }
-nav { display: flex; margin-top: 6px; } nav button { flex: 1; padding: 0; }
-#fVal { font-size: 72px; font-weight: bold; }
-meter, input[type=range], canvas { width: 100%; }
-canvas { height: 260px; }
-#jogMinus, #jogPlus { width: 49%; height: 90px; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
-footer { position: fixed; left: 0; right: 0; bottom: 0; display: flex; justify-content: space-between; align-items: center; padding: 8px 12px; background: Canvas; border-top: 1px solid; }
-#btnStop { min-width: 120px; min-height: 56px; font-size: 20px; border: 0; background: #c0281b; color: #fff; }
-.bad, .lv-e { color: #d33; } .lv-w { color: #c80; } .on { color: #1a9e7a; } .wait { color: #c80; }
-#toasts { position: fixed; left: 12px; right: 12px; bottom: 90px; }
-.toast { padding: 10px; margin-top: 6px; border-radius: 8px; background: CanvasText; color: Canvas; } .toast.e { background: #c0281b; color: #fff; }
+/* Kolory: woda (tło), toń (tekst), żyłka (akcent), spławik (STOP i błędy). Ciemny motyw według ustawień telefonu. */
+:root {
+  color-scheme: light dark;
+  --bg: #edf2f1; --surface: #ffffff; --ink: #10303a; --mute: #5b7378; --line: #cfdcda; --soft: #e2eae9;
+  --accent: #0e7c86; --accent-ink: #ffffff; --warn: #b87d00; --err: #d7261e; --ok: #1f8a5b;
+  --c-force: #0e7c86; --c-target: #c98a00; --c-mark: rgba(14, 124, 134, .14);
+  font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0d1f23; --surface: #14292e; --ink: #e2eeec; --mute: #93a9ac; --line: #2a4449; --soft: #1b3439;
+    --accent: #3bb3bd; --accent-ink: #062226; --warn: #e3a92b; --err: #f0483f; --ok: #3cc28a;
+    --c-force: #3bb3bd; --c-target: #e3a92b; --c-mark: rgba(59, 179, 189, .16);
+  }
+}
+* { box-sizing: border-box; }
+html { background: var(--bg); }
+body { max-width: 600px; margin: 0 auto; padding: 0 14px 104px; background: var(--bg); color: var(--ink); -webkit-text-size-adjust: 100%; }
+h2 { font-size: 18px; line-height: 1.3; margin: 0 0 10px; }
+p { margin: 10px 0; }
+small { color: var(--mute); }
+b { font-weight: 650; }
+.num, #fVal, #mVal, #tgtOut, #clkTime { font-variant-numeric: tabular-nums; }
+
+/* przyciski i pola */
+button {
+  font: inherit; font-size: 15px; min-height: 44px; padding: 0 14px; margin: 3px 0;
+  color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 10px;
+  touch-action: manipulation; cursor: pointer;
+}
+button:active { background: var(--soft); }
+button:disabled { opacity: .45; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#btnConnect { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 650; min-width: 160px; min-height: 50px; }
+input[type=number] {
+  font: inherit; font-size: 16px; width: 112px; min-height: 42px; padding: 0 10px; margin: 3px 4px 3px 0;
+  color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 8px;
+}
+input[type=range] { width: 100%; accent-color: var(--accent); margin: 8px 0; }
+meter { width: 100%; height: 12px; display: block; margin: 8px 0 4px; }
+meter::-webkit-meter-bar { background: var(--soft); border: 0; border-radius: 6px; height: 12px; }
+meter::-webkit-meter-optimum-value { background: var(--accent); border-radius: 6px; }
+meter::-webkit-meter-suboptimum-value { background: var(--warn); border-radius: 6px; }
+meter::-webkit-meter-even-less-good-value { background: var(--err); border-radius: 6px; }
+meter::-moz-meter-bar { background: var(--accent); border-radius: 6px; }
+
+/* przełączniki: wybrana opcja wypełniona kolorem akcentu */
+[aria-pressed=true], [aria-checked=true], .active { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 650; }
+#modeSwitch, #winSeg, #logSeg, #zgSeg { display: flex; flex-wrap: wrap; gap: 6px; }
+#modeSwitch button { flex: 1; min-height: 50px; font-size: 16px; }
+
+/* nagłówek i zakładki */
+header { position: sticky; top: 0; z-index: 5; background: var(--bg); padding: 10px 0 8px; }
+.bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-height: 44px; }
+.bar .sp { flex: 1; }
+.dot { color: var(--mute); font-size: 14px; }
+.dot.on { color: var(--ok); } .dot.wait { color: var(--warn); }
+#stSub { font-size: 14px; }
+#clkTime { font-size: 14px; color: var(--mute); }
+#clkDate { font-size: 12px; }
+#btnDisconnect { min-height: 36px; font-size: 14px; }
+nav { display: flex; gap: 4px; padding: 4px; margin-top: 6px; background: var(--soft); border-radius: 12px; }
+nav button { flex: 1; min-height: 40px; padding: 0 4px; margin: 0; font-size: 14px; background: transparent; border: 0; border-radius: 9px; color: var(--mute); }
+nav button[aria-selected=true] { background: var(--surface); color: var(--ink); font-weight: 650; box-shadow: 0 1px 2px rgba(16, 48, 58, .12); }
+#logBadge { display: inline-block; min-width: 18px; padding: 0 5px; border-radius: 9px; background: var(--err); color: #fff; font-size: 12px; line-height: 18px; }
+
+/* bloki treści */
+section { padding-top: 6px; }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; margin: 12px 0; }
+.toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 8px 0; }
+.toolbar .sp { flex: 1; }
+
+/* odczyt siły */
+#fRow { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; column-gap: 16px; }
+.mass { text-align: right; }
+.mass .lbl { display: block; font-size: 13px; margin-top: 2px; }
+#fVal { font-size: 76px; line-height: 1; font-weight: 700; letter-spacing: -1px; }
+#mVal { font-size: 42px; line-height: 1; font-weight: 700; }
+.unit { font-size: 20px; color: var(--mute); margin-left: 4px; }
+.sub { color: var(--mute); font-size: 15px; }
+.readout .sub:first-of-type { margin-top: 8px; }
+.sub b { color: var(--ink); }
+#btnPeakReset { min-height: 32px; padding: 0 10px; font-size: 13px; margin: 0 4px; }
+
+/* ruch ręczny i wartość zadana */
+.jog { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 6px 0 4px; }
+#jogMinus, #jogPlus { width: 100%; height: 92px; font-size: 16px; font-weight: 600; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.tgt { display: flex; align-items: center; justify-content: center; gap: 14px; margin: 8px 0; }
+#tgtMinus, #tgtPlus { width: 60px; height: 60px; font-size: 28px; font-weight: 600; border-radius: 30px; }
+#tgtOut { font-size: 40px; font-weight: 700; min-width: 150px; text-align: center; }
+#regState { color: var(--mute); }
+
+/* wykres */
+canvas { width: 100%; height: 260px; display: block; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; color: var(--mute); margin: 10px 0 0; }
+.sw { display: inline-block; width: 18px; height: 3px; margin-right: 6px; vertical-align: middle; background: var(--c); border-radius: 2px; }
+.sw.dash { background: repeating-linear-gradient(90deg, var(--c) 0 5px, transparent 5px 9px); }
+.sw.box { height: 10px; }
+#btnMark { width: 100%; min-height: 52px; }
+
+/* dziennik */
+#logList { list-style: none; padding: 0; margin: 0; font-size: 14px; }
+#logList li { padding: 8px 10px 8px 12px; border-bottom: 1px solid var(--line); border-left: 3px solid transparent; }
+#logList li:last-child { border-bottom: 0; }
+#logList li.lv-e { border-left-color: var(--err); }
+#logList li.lv-w { border-left-color: var(--warn); }
+details summary { cursor: pointer; padding: 6px 0; }
+table { border-collapse: collapse; width: 100%; font-size: 14px; }
+td, th { text-align: left; padding: 5px 8px 5px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+#activeErrRow { padding: 10px 12px; border-radius: 10px; background: var(--soft); }
+
+/* ustawienia */
+#tab-set .panel p small, #tab-set .note { display: block; font-size: 13px; line-height: 1.4; }
+#numSettings p { margin: 12px 0; }
+#numSettings br { display: none; }
+#numSettings small { margin-bottom: 4px; }
+.kv { font-size: 15px; line-height: 1.7; }
+
+/* stopka */
+footer {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 6; display: flex; justify-content: space-between; align-items: center;
+  padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); background: var(--surface); border-top: 1px solid var(--line);
+  font-size: 14px; line-height: 1.5;
+}
+#btnStop { min-width: 136px; min-height: 58px; margin: 0; font-size: 21px; font-weight: 700; letter-spacing: 1px; border: 0; border-radius: 14px; background: var(--err); color: #fff; }
+#btnStop:active { filter: brightness(.9); }
+
+/* stany i komunikaty */
+.bad, .lv-e { color: var(--err); } .lv-w { color: var(--warn); } .on { color: var(--ok); } .wait { color: var(--warn); }
+#logList li.lv-e, #logList li.lv-w { color: var(--ink); }
+#connectErr.bad { font-size: 14px; }
+#toasts { position: fixed; left: 12px; right: 12px; bottom: 96px; z-index: 7; max-width: 576px; margin: 0 auto; }
+.toast { padding: 10px 14px; margin-top: 6px; border-radius: 10px; background: var(--ink); color: var(--bg); font-size: 14px; }
+.toast.e { background: var(--err); color: #fff; }
 [hidden] { display: none !important; }
+@media (max-width: 480px) { #clkDate { display: none; } }
+@media (max-width: 420px) { #fVal { font-size: 68px; } #mVal { font-size: 38px; } .toolbar button { padding: 0 10px; } }
+@media (max-width: 360px) { #fVal { font-size: 58px; } #mVal { font-size: 32px; } }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
 </head>
 <body>
 
 <header>
-  <span class="dot" id="dot">●</span> <b id="stTitle">Rozłączono</b> <small id="stSub">Hamulec kołowrotka</small>
-  <button id="btnDisconnect" hidden>Rozłącz</button> <span id="clkTime"></span> <small id="clkDate"></small>
+  <div class="bar"><span class="dot" id="dot">●</span> <b id="stTitle">Rozłączono</b> <small id="stSub">Hamulec kołowrotka</small>
+    <span class="sp"></span><span id="clkTime"></span> <small id="clkDate"></small> <button id="btnDisconnect" hidden>Rozłącz</button></div>
   <nav>
     <button aria-selected="true" data-tab="ctl">Sterowanie</button><button aria-selected="false" data-tab="chart">Wykres</button><button aria-selected="false" data-tab="log">Logi <span class="bad" id="logBadge" hidden>0</span></button><button aria-selected="false" data-tab="set">Ustawienia</button>
   </nav>
 </header>
 
-<section id="connectCard">
+<section id="connectCard" class="panel">
   <h2>Połącz z hamulcem</h2>
   <p id="connectMsg">Włącz urządzenie i Bluetooth w telefonie. Strona działa bez internetu, jeśli była wcześniej otwarta.</p>
   <button id="btnConnect">Połącz</button>
@@ -44,79 +170,97 @@ footer { position: fixed; left: 0; right: 0; bottom: 0; display: flex; justify-c
 </section>
 
 <section id="tab-ctl">
-  <div><span id="fVal">–</span> N</div>
-  <b id="fPct">–</b> siły maksymalnej (<span id="fMaxTxt">–</span>)
+  <div class="panel readout">
+  <div id="fRow"><span><span id="fVal">–</span><span class="unit">N</span></span> <span class="mass"><span id="mVal">–</span><span class="unit">kg</span><small class="lbl">na żyłce</small></span></div>
+  <div class="sub"><b id="fPct">–</b> siły maksymalnej (<span id="fMaxTxt">–</span>)</div>
   <meter id="gauge" min="0" max="50" value="0"></meter>
-  <p>Szczyt <b id="sPeak">–</b> <button id="btnPeakReset">zeruj</button> · Czas holu <b id="sHold">0:00</b> · Silnik <b id="sDuty">0%</b></p>
-  <p>Siła hamowania <b id="dragTxt">–</b> <small id="dragHint"></small></p>
+  <p class="sub">Szczyt <b id="sPeak">–</b> <button id="btnPeakReset">zeruj</button> · Czas holu <b id="sHold">0:00</b> · Silnik <b id="sDuty">0%</b></p>
+  <p class="sub">Siła hamowania <b id="dragTxt">–</b> <small id="dragHint"></small></p>
+  </div>
+  <div class="panel">
   <h2>Tryb pracy</h2>
   <div id="modeSwitch"><button aria-checked="true" data-mode="man">Ręczny</button> <button aria-checked="false" data-mode="auto">Automatyczny</button></div>
   <p class="bad" id="modeErr"></p>
   <div id="manPanel">
-    <button id="jogMinus">Luzuj (przytrzymaj)</button> <button id="jogPlus">Dokręć (przytrzymaj)</button>
+    <div class="jog"><button id="jogMinus">Luzuj (przytrzymaj)</button> <button id="jogPlus">Dokręć (przytrzymaj)</button></div>
     <p><label for="jogSpeed">Prędkość</label> <output id="jogSpeedOut">60%</output><input type="range" id="jogSpeed" min="25" max="100" step="5" value="60"></p>
     <p>Pozycja pokrętła <b id="posTxt">–</b><meter id="posBar" min="0" max="100" value="0"></meter></p>
   </div>
   <div id="autoPanel" hidden>
     <p id="autoHelp">Siła zadana.</p>
-    <button id="tgtMinus">−</button> <b id="tgtOut">–</b> <button id="tgtPlus">+</button>
+    <div class="tgt"><button id="tgtMinus">−</button> <b id="tgtOut">–</b> <button id="tgtPlus">+</button></div>
     <input type="range" id="tgtRange" min="0.5" max="40" step="0.5" value="20">
     <p id="regState">–</p>
+  </div>
   </div>
 </section>
 
 <section id="tab-chart" hidden>
-  <span id="winSeg"><button aria-pressed="true" data-win="30">30 s</button><button aria-pressed="false" data-win="120">2 min</button><button aria-pressed="false" data-win="600">10 min</button></span>
-  <button id="btnPause">Pauza</button> <button id="btnCsv">CSV</button>
+  <div class="toolbar"><span id="winSeg"><button aria-pressed="true" data-win="30">30 s</button><button aria-pressed="false" data-win="120">2 min</button><button aria-pressed="false" data-win="600">10 min</button></span>
+  <span class="sp"></span><button id="btnPause">Pauza</button> <button id="btnCsv">CSV</button></div>
+  <div class="panel">
   <canvas id="chart"></canvas>
-  <p>Zielona: siła na żyłce, pomarańczowa: cel (tryb auto), czerwona: siła maksymalna, szara przerywana: szacowana siła hamowania, niebieskie tło: znacznik.</p>
+  <div class="legend"><span><i class="sw" style="--c: var(--c-force)"></i>siła na żyłce</span><span><i class="sw" style="--c: var(--c-target)"></i>cel (tryb automatyczny)</span><span><i class="sw dash" style="--c: var(--err)"></i>siła maksymalna</span><span><i class="sw dash" style="--c: var(--mute)"></i>szacowana siła hamowania</span><span><i class="sw box" style="--c: var(--c-mark)"></i>znacznik</span></div>
+  </div>
   <p><button id="btnMark">Znacznik (przytrzymaj, gdy szpula się kręci)</button><br>
     <small>Znacznik trafia do pliku CSV i do strumienia próbek przez USB. Służy do szukania w pomiarze siły zależności, po której program rozpozna, że szpula oddaje żyłkę.</small></p>
-  <p>Maks. w oknie <b id="cMax">–</b> · Średnia <b id="cAvg">–</b> · Próbek w sesji <b id="cN">0</b></p>
+  <p class="sub">Maks. w oknie <b id="cMax">–</b> · Średnia <b id="cAvg">–</b> · Próbek w sesji <b id="cN">0</b></p>
   <p>Dane sesji są w pamięci strony (do 1 godziny). Eksport CSV zapisuje całą sesję. <button id="btnClearData">Wyczyść dane sesji</button></p>
 </section>
 
 <section id="tab-log" hidden>
-  <span id="logSeg"><button aria-pressed="true" data-f="all">Wszystkie</button><button aria-pressed="false" data-f="w">Ostrzeżenia</button><button aria-pressed="false" data-f="e">Błędy</button></span>
-  <button id="btnLogCsv">Eksport</button> <button id="btnLogClear">Wyczyść</button>
+  <div class="toolbar"><span id="logSeg"><button aria-pressed="true" data-f="all">Wszystkie</button><button aria-pressed="false" data-f="w">Ostrzeżenia</button><button aria-pressed="false" data-f="e">Błędy</button></span>
+  <span class="sp"></span><button id="btnLogCsv">Eksport</button> <button id="btnLogClear">Wyczyść</button></div>
   <p id="activeErrRow" hidden><b class="bad" id="activeErrTxt"></b> <button id="btnClrErr">Kasuj błąd</button></p>
-  <ul id="logList"></ul>
-  <details><summary>Kody zdarzeń i błędów</summary>
+  <div class="panel"><ul id="logList"></ul></div>
+  <details class="panel"><summary>Kody zdarzeń i błędów</summary>
     <p>I – informacja, W – ostrzeżenie, E – błąd urządzenia, A – zdarzenie aplikacji.</p>
     <table id="codeTable"></table>
   </details>
 </section>
 
 <section id="tab-set" hidden>
+  <div class="panel">
   <h2>Pomiar siły</h2>
-  <p>Odczyt surowy HX711: <b id="kvRaw">–</b><br>Próbki na sekundę: <b id="kvSps">–</b><br>Współczynnik kalibracji: <b id="kvScale">–</b><br>Offset (zero): <b id="kvOff">–</b></p>
+  <p class="kv">Odczyt surowy HX711: <b id="kvRaw">–</b><br>Próbki na sekundę: <b id="kvSps">–</b><br>Współczynnik kalibracji: <b id="kvScale">–</b><br>Offset (zero): <b id="kvOff">–</b></p>
   <p>1. Taruj przy luźnej żyłce: <button data-cmd="TARE" data-reload="900">Taruj</button></p>
   <p>2. Zawieś ciężarek o znanej masie na żyłce (kg, uśrednianie ok. 0,5 s):<br>
     <input id="calMass" type="number" inputmode="decimal" step="0.01" min="0.05" max="50" value="1.00"> <button id="btnCal">Kalibruj</button></p>
   <p class="bad" id="calErr"></p>
+  </div>
+  <div class="panel">
   <h2>Położenie pokrętła</h2>
-  <p>Pozycja: <b id="kvPos">–</b><br>Limit górny: <b id="kvPmax">–</b><br>Zero ustalone: <b id="kvZk">–</b></p>
+  <p class="kv">Pozycja: <b id="kvPos">–</b><br>Limit górny: <b id="kvPmax">–</b><br>Zero ustalone: <b id="kvZk">–</b></p>
   <button data-cmd="ZERO" data-reload="400" data-confirm="Ustawić obecną pozycję jako zero (pełny luz)?">Zero tutaj</button>
   <button data-cmd="PMAX" data-reload="400" data-confirm="Ustawić obecną pozycję jako maksymalne dokręcenie?">Maksimum tutaj</button>
   <button data-cmd="PCLR" data-reload="400" data-confirm="Usunąć limity pozycji?">Usuń limity</button>
   <button data-cmd="HOME" data-reload="400" data-confirm="Bazowanie odkręci hamulec aż do oporu. Kontynuować?">Bazowanie</button>
-  <p>Zero to pełny luz, maksimum to najmocniejsze bezpieczne dokręcenie. Bazowanie działa tylko, gdy pokrętło ma mechaniczny ogranicznik.</p>
+  <p class="note">Zero to pełny luz, maksimum to najmocniejsze bezpieczne dokręcenie. Bazowanie działa tylko, gdy pokrętło ma mechaniczny ogranicznik.</p>
+  </div>
+  <div class="panel">
   <h2>Tryb automatyczny</h2>
   <p>Powyżej celu hamulec luzuje regulator PI. Poniżej progu rozpoczęcia dokręcania (cel − próg) hamulec jest dokręcany krokami z przerwą, aż siła dojdzie do progu końca (cel − próg końca). Pomiędzy nastawa się nie zmienia. Dokręcanie do położenia z chwili włączenia trybu jest zawsze dozwolone.</p>
   <p>Dokręcanie ponad to położenie:</p>
   <div id="zgSeg"><button aria-pressed="false" data-zg="0">Nigdy</button> <button aria-pressed="false" data-zg="1">Zawsze (próby)</button> <button aria-pressed="false" data-zg="2">Gdy szpula oddaje żyłkę</button></div>
   <p><small>„Gdy szpula oddaje żyłkę”: program uznaje, że szpula się ślizga, gdy siła na żyłce jest bliska szacowanej sile hamowania z charakterystyki. Limitem dokręcania jest położenie, w którym szacowana siła hamowania równa się celowi (bez charakterystyki: limit górny pozycji). „Zawsze” – tylko w próbach, w których żyłka jest odciągana ze szpuli.</small></p>
+  </div>
+  <div class="panel">
   <h2>Charakterystyka hamulca</h2>
-  <p>Stan: <b id="dmState">–</b><br>Największa siła od zatrzymania silnika (do 10 s): <b id="dmPeak">–</b></p>
+  <p class="kv">Stan: <b id="dmState">–</b><br>Największa siła od zatrzymania silnika (do 10 s): <b id="dmPeak">–</b></p>
   <table id="dmTable"></table>
   <p><small>W trybie ręcznym ustaw pokrętło, pociągnij żyłkę ręką, aż szpula ruszy, puść i naciśnij „Zapisz punkt” (w ciągu 10 s). Zapisywane jest położenie i największa siła od zatrzymania silnika. Powtórz dla 4–8 położeń w całym zakresie. Wymaga ustalonego zera i kalibracji siły. Po zmianie ilości żyłki na szpuli charakterystykę trzeba wyznaczyć ponownie.</small></p>
   <button data-cmd="DPT" data-reload="500">Zapisz punkt</button>
   <button data-cmd="DCLR" data-reload="400" data-confirm="Usunąć wszystkie punkty charakterystyki hamulca?">Usuń punkty</button>
+  </div>
+  <div class="panel">
   <h2>Siły i regulator</h2>
   <div id="numSettings"></div>
+  </div>
+  <div class="panel">
   <h2>Kierunki obrotu</h2>
   <button data-cmd="MINV" data-reload="400">Odwróć kierunek silnika</button> <button data-cmd="EINV" data-reload="400">Odwróć enkoder</button>
-  <p>Przy „Dokręć” pozycja powinna rosnąć. Jeśli silnik kręci w złą stronę, odwróć silnik; jeśli pozycja maleje, odwróć enkoder.</p>
+  <p class="note">Przy „Dokręć” pozycja powinna rosnąć. Jeśli silnik kręci w złą stronę, odwróć silnik; jeśli pozycja maleje, odwróć enkoder.</p>
+  </div>
 </section>
 
 <div id="toasts"></div>
@@ -153,6 +297,7 @@ const prefs = Object.assign({ win: 30 }, store.get('prefs', {}));
 const savePrefs = () => store.set('prefs', prefs);
 const nf = (v, d) => v.toLocaleString('pl-PL', { minimumFractionDigits: d, maximumFractionDigits: d });
 const fmtF = v => nf(v, 1) + ' N';
+const G_ACC = 9.81;   // masa na żyłce = siła / g
 const fmtDur = s => { s = Math.max(0, Math.round(s)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), r = s % 60;
   return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(r).padStart(2, '0'); };
 const fmtTime = w => new Date(w).toLocaleTimeString('pl-PL');
@@ -169,7 +314,8 @@ function toast(msg, kind = '') {
   setTimeout(() => t.remove(), kind === 'e' ? 6000 : 3500);
 }
 // wersja strony (widoczna pod przyciskiem „Połącz”), pozwala sprawdzić, czy telefon nie trzyma starej kopii
-const APP_VER = '1.8H';
+const APP_VER = '1.10H';
+const FW_REQ = '1.5H';   // wersja programu mikrokontrolera, z którą współpracuje ta strona
 $('appVer').textContent = 'Wersja strony ' + APP_VER;
 // błędy skryptu pokazywane na ekranie zamiast cichego zatrzymania
 window.addEventListener('error', e => toast('Błąd strony: ' + e.message, 'e'));
@@ -203,6 +349,7 @@ const CODES = {
   6: ['Zapisano punkt charakterystyki hamulca', v => fmtF(v / 100)],
   40: ['Niski stan baterii', V],
   41: ['Przeciążenie: siła powyżej maksymalnej, hamulec luzowany', v => fmtF(v / 100)],
+  42: ['Brak pomiaru akumulatora: akumulator odłączony, wyłącznik wyłączony albo brak dzielnika napięcia', V],
   46: ['Ruch ręczny przerwany: brak sygnału z telefonu'],
   47: ['Charakterystyka hamulca niepoprawna: siła nie rośnie z położeniem – usuń punkty i wyznacz ją ponownie', v => v + ' pkt'],
   48: ['Punkt charakterystyki nie został zapisany', v => WHY_DPT[v] ?? ''],
@@ -211,6 +358,7 @@ const CODES = {
   83: ['Silnik zablokowany: brak impulsów enkodera', v => 'pozycja ' + v],
   84: ['Enkoder liczy w przeciwną stronę – użyj „Odwróć enkoder”', v => 'zmiana ' + v + ' imp.'],
   85: ['Krytycznie niski stan baterii – napęd wyłączony', V],
+  86: ['Brak sygnału silnika: enkoder nie dał żadnego impulsu – sprawdź podłączenie silnika i enkodera. Przy bazowaniu tuż po włączeniu: jeśli pokrętło stało już na ograniczniku, odkręć je trochę ruchem ręcznym i powtórz'],
   200: ['Połączono przez Bluetooth'],
   201: ['Połączenie zerwane'],
   202: ['Ponowne łączenie', v => 'próba ' + v],
@@ -218,8 +366,9 @@ const CODES = {
   204: ['Błąd wysyłania komendy', v => v],
   205: ['Brak danych z urządzenia od 2 s'],
   207: ['Rozłączono na żądanie'],
+  208: ['Program na płytce nie pasuje do tej wersji strony – wgraj program ' + FW_REQ, v => 'na płytce ' + v],
 };
-const APP_LEVEL = { 201: 'w', 203: 'e', 204: 'w', 205: 'w' };
+const APP_LEVEL = { 201: 'w', 203: 'e', 204: 'w', 205: 'w', 208: 'e' };
 const level = c => c >= 200 ? (APP_LEVEL[c] || 'a') : c >= 80 ? 'e' : c >= 40 ? 'w' : 'i';
 const codeLabel = c => (c >= 200 ? 'A' : c >= 80 ? 'E' : c >= 40 ? 'W' : 'I') + c;
 const describe = (c, v) => { const d = CODES[c]; if (!d) return ['Nieznany kod', String(v)]; return [d[0], d[1] ? d[1](v) : '']; };
@@ -281,6 +430,7 @@ function dragAt(pos) {
 
 function onTel(t) {
   const now = Date.now();
+  if (t.f < 0) t.f = 0;   // wartości ujemne (niedokładność zera) traktowane jako zero: wyświetlanie, wykres, szczyt, CSV
   if (st.tel && t.t + 1000 < st.lastDevT) addLog(1, 0, now, true);   // urządzenie uruchomione ponownie
   const dtS = st.lastTelAt ? Math.min(0.5, (now - st.lastTelAt) / 1000) : 0;
   st.lastDevT = t.t; st.devOffset = now - t.t; st.lastTelAt = now; st.telTimeoutLogged = false;
@@ -334,6 +484,7 @@ async function bleSetup() {
   await ble.ch.tel.startNotifications();
   await ble.ch.log.startNotifications();
   seenSeq = new Set();
+  fwWarned = false;
   await readCfg();
   await send('LOGS');
 }
@@ -365,7 +516,7 @@ async function bleConnect() {
   ble.device.addEventListener('gattserverdisconnected', onBleDisconnected);
   setLink('connecting');
   connMsg('Łączę z „' + (ble.device.name || 'Hamulec') + '”…', true);
-  try { await bleSetup(); setLink('on'); addLog(200); connMsg(''); }
+  try { await bleSetup(); setLink('on'); addLog(200); if (!st.cfg || st.cfg.fw === FW_REQ) connMsg(''); }
   catch (e) { setLink('off'); addLog(203, 0); connMsg('Nie udało się połączyć: ' + (e && e.message) + '. Sprawdź, czy urządzenie jest włączone i nie jest połączone z innym telefonem (np. w nRF Connect).'); }
 }
 function onBleDisconnected() {
@@ -452,11 +603,12 @@ function render() {
   const t = st.tel, cfg = st.cfg || {}, live = !!t && st.link === 'on';
   const fmax = cfg.fmax || 40;
   if (!live) {
-    $('fVal').textContent = '–'; $('fPct').textContent = '–'; $('fMaxTxt').textContent = cfg.fmax ? fmtF(fmax) : '–';
+    $('fVal').textContent = '–'; $('mVal').textContent = '–'; $('fPct').textContent = '–'; $('fMaxTxt').textContent = cfg.fmax ? fmtF(fmax) : '–';
     $('bBat').textContent = '–'; $('bHx').textContent = '–';
   } else {
     const cal = t.flags & 2;
     $('fVal').textContent = cal ? nf(t.f, 1) : '–';
+    $('mVal').textContent = cal ? nf(t.f / G_ACC, 2) : '–';
     const pct = Math.max(0, t.f / fmax * 100);
     $('fPct').textContent = cal ? Math.round(pct) + '%' : 'brak kalibracji';
     $('fMaxTxt').textContent = fmtF(fmax);
@@ -514,8 +666,14 @@ function render() {
   if (currentTab === 'chart') drawChartThrottled();
 }
 
+let fwWarned = false;   // ostrzeżenie o niezgodnej wersji programu: raz na połączenie
 function renderCfg() {
   const c = st.cfg; if (!c) return;
+  $('appVer').textContent = 'Wersja strony ' + APP_VER + (c.fw ? ' · program na płytce ' + c.fw : '');
+  if (c.fw !== FW_REQ && !fwWarned) {
+    fwWarned = true; addLog(208, String(c.fw ?? '?'));
+    connMsg('Program na płytce (' + (c.fw ?? '?') + ') nie pasuje do strony ' + APP_VER + '. Wgraj program ' + FW_REQ + ', inaczej wartości mogą być wyświetlane błędnie.');
+  }
   $('kvSps').textContent = c.sps ?? '–';
   $('kvScale').textContent = Math.abs(c.scale) > 1 ? nf(c.scale, 1) + ' jedn./kg' : 'brak kalibracji';
   $('kvOff').textContent = c.off;
@@ -703,7 +861,8 @@ function drawChart() {
   const cv = $('chart'), dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
   if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
   const ctx = cv.getContext('2d'); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
-  const col = n => ({ '--mute': 'gray', '--line': 'rgba(128,128,128,.3)', '--err': '#d33', '--accent': '#f60', '--ok': '#1a9e7a' })[n];
+  const css = getComputedStyle(document.documentElement);   // kolory z palety strony (motyw jasny lub ciemny)
+  const col = n => css.getPropertyValue({ '--mute': '--mute', '--line': '--line', '--err': '--err', '--accent': '--c-target', '--ok': '--c-force' }[n]).trim();
   const P = { l: 46, r: 8, t: 8, b: 24 }, pw = W - P.l - P.r, ph = H - P.t - P.b;
   const win = prefs.win * 1000, tEnd = chartPaused ? pausedAt : Date.now(), t0 = tEnd - win;
   const i0 = lowerBound(samples, t0), i1 = lowerBound(samples, tEnd + 1);
@@ -733,7 +892,7 @@ function drawChart() {
   ctx.save(); ctx.textAlign = 'left'; ctx.fillText('N', 4, 0); ctx.restore();
 
   // znacznik (tło) i szacowana siła hamowania
-  ctx.fillStyle = 'rgba(40,110,220,.18)';
+  ctx.fillStyle = css.getPropertyValue('--c-mark').trim();
   for (let i = i0; i < i1; i++) if (samples[i].mk) {
     const xa = X(samples[i].w), xb = i + 1 < samples.length ? X(samples[i + 1].w) : xa + 2;
     ctx.fillRect(xa, P.t, Math.max(1, xb - xa), ph);
