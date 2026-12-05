@@ -329,8 +329,8 @@ function toast(msg, kind = '') {
   setTimeout(() => t.remove(), kind === 'e' ? 6000 : 3500);
 }
 // wersja strony (widoczna pod przyciskiem „Połącz”), pozwala sprawdzić, czy telefon nie trzyma starej kopii
-const APP_VER = '1.12H';
-const FW_REQ = '1.6H';   // wersja programu mikrokontrolera, z którą współpracuje ta strona
+const APP_VER = '1.13H';
+const FW_REQ = '1.7H';   // wersja programu mikrokontrolera, z którą współpracuje ta strona
 $('appVer').textContent = 'Wersja strony ' + APP_VER;
 // błędy skryptu pokazywane na ekranie zamiast cichego zatrzymania
 window.addEventListener('error', e => toast('Błąd strony: ' + e.message, 'e'));
@@ -364,7 +364,7 @@ const CODES = {
   6: ['Zapisano punkt charakterystyki hamulca', v => fmtF(v / 100)],
   7: ['Bazowanie zakończone', v => v > 0 ? 'zakres pokrętła 0–' + v + ' imp.' : 'zero pokrętła ustalone'],
   40: ['Niski stan baterii', V],
-  41: ['Przeciążenie: siła powyżej maksymalnej, hamulec luzowany', v => fmtF(v / 100)],
+  41: ['Przeciążenie: siła powyżej maksymalnej (w trybie automatycznym hamulec jest luzowany, w ręcznym tylko ostrzeżenie)', v => fmtF(v / 100)],
   42: ['Brak pomiaru akumulatora: akumulator odłączony, wyłącznik wyłączony albo brak dzielnika napięcia', V],
   46: ['Ruch ręczny przerwany: brak sygnału z telefonu'],
   47: ['Charakterystyka hamulca niepoprawna: siła nie rośnie z położeniem – usuń punkty i wyznacz ją ponownie', v => v + ' pkt'],
@@ -769,7 +769,7 @@ $('btnPeakReset').addEventListener('click', () => { st.peak = 0; st.holdS = 0; s
 //  Ustawienia
 // ====================================================================
 const NUM_SETTINGS = [
-  { id: 'fmax', cmd: 'FMAX', label: 'Siła maksymalna', help: 'Powyżej niej hamulec jest luzowany w każdym trybie', force: true, min: 0.2, max: 300 },
+  { id: 'fmax', cmd: 'FMAX', label: 'Siła maksymalna', help: 'W trybie automatycznym powyżej niej hamulec jest luzowany; w ręcznym tylko alarm', force: true, min: 0.2, max: 300 },
   { id: 'thr', cmd: 'THR', label: 'Próg napiętej żyłki', help: 'Poniżej progu regulator nie działa', force: true, min: 0, max: 50 },
   { id: 'kp', cmd: 'KP', label: 'Wzmocnienie Kp', help: 'Część proporcjonalna regulatora', unit: '%/N', min: 0, max: 500 },
   { id: 'ki', cmd: 'KI', label: 'Wzmocnienie Ki', help: 'Część całkująca regulatora', unit: '%/(N·s)', min: 0, max: 500 },
