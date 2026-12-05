@@ -15,14 +15,14 @@
   color-scheme: light dark;
   --bg: #edf2f1; --surface: #ffffff; --ink: #10303a; --mute: #5b7378; --line: #cfdcda; --soft: #e2eae9;
   --accent: #0e7c86; --accent-ink: #ffffff; --warn: #b87d00; --err: #d7261e; --ok: #1f8a5b;
-  --c-force: #0e7c86; --c-target: #c98a00; --c-mark: rgba(14, 124, 134, .14);
+  --c-force: #0e7c86; --c-target: #c98a00; --c-mark: rgba(14, 124, 134, .14); --c-pos: #3d6fb6; --c-duty: #9b4f96;
   font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }
 @media (prefers-color-scheme: dark) {
   :root {
     --bg: #0d1f23; --surface: #14292e; --ink: #e2eeec; --mute: #93a9ac; --line: #2a4449; --soft: #1b3439;
     --accent: #3bb3bd; --accent-ink: #062226; --warn: #e3a92b; --err: #f0483f; --ok: #3cc28a;
-    --c-force: #3bb3bd; --c-target: #e3a92b; --c-mark: rgba(59, 179, 189, .16);
+    --c-force: #3bb3bd; --c-target: #e3a92b; --c-mark: rgba(59, 179, 189, .16); --c-pos: #7aa7e8; --c-duty: #d08bd0;
   }
 }
 * { box-sizing: border-box; }
@@ -104,6 +104,8 @@ section { padding-top: 6px; }
 
 /* wykres */
 canvas { width: 100%; height: 260px; display: block; }
+canvas.strip { height: 150px; }
+.panel h3 { font-size: 15px; margin: 0 0 6px; color: var(--mute); font-weight: 600; }
 .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; color: var(--mute); margin: 10px 0 0; }
 .sw { display: inline-block; width: 18px; height: 3px; margin-right: 6px; vertical-align: middle; background: var(--c); border-radius: 2px; }
 .sw.dash { background: repeating-linear-gradient(90deg, var(--c) 0 5px, transparent 5px 9px); }
@@ -173,7 +175,7 @@ footer {
   <div class="panel readout">
   <div id="fRow"><span><span id="fVal">–</span><span class="unit">N</span></span> <span class="mass"><span id="mVal">–</span><span class="unit">kg</span><small class="lbl">na żyłce</small></span></div>
   <div class="sub"><b id="fPct">–</b> siły maksymalnej (<span id="fMaxTxt">–</span>)</div>
-  <meter id="gauge" min="0" max="50" value="0"></meter>
+  <meter id="gauge" min="0" max="4" value="0"></meter>
   <p class="sub">Szczyt <b id="sPeak">–</b> <button id="btnPeakReset">zeruj</button> · Czas holu <b id="sHold">0:00</b> · Silnik <b id="sDuty">0%</b></p>
   <p class="sub">Siła hamowania <b id="dragTxt">–</b> <small id="dragHint"></small></p>
   </div>
@@ -189,7 +191,7 @@ footer {
   <div id="autoPanel" hidden>
     <p id="autoHelp">Siła zadana.</p>
     <div class="tgt"><button id="tgtMinus">−</button> <b id="tgtOut">–</b> <button id="tgtPlus">+</button></div>
-    <input type="range" id="tgtRange" min="0.5" max="40" step="0.5" value="20">
+    <input type="range" id="tgtRange" min="0.05" max="3" step="0.05" value="1">
     <p id="regState">–</p>
   </div>
   </div>
@@ -202,10 +204,20 @@ footer {
   <canvas id="chart"></canvas>
   <div class="legend"><span><i class="sw" style="--c: var(--c-force)"></i>siła na żyłce</span><span><i class="sw" style="--c: var(--c-target)"></i>cel (tryb automatyczny)</span><span><i class="sw dash" style="--c: var(--err)"></i>siła maksymalna</span><span><i class="sw dash" style="--c: var(--mute)"></i>szacowana siła hamowania</span><span><i class="sw box" style="--c: var(--c-mark)"></i>znacznik</span></div>
   </div>
+  <div class="panel">
+  <h3>Położenie pokrętła, imp.</h3>
+  <canvas id="chartPos" class="strip"></canvas>
+  <div class="legend"><span><i class="sw" style="--c: var(--c-pos)"></i>położenie (imp.)</span><span><i class="sw dash" style="--c: var(--mute)"></i>zero i limit górny</span></div>
+  </div>
+  <div class="panel">
+  <h3>Silnik: wypełnienie PWM, %</h3>
+  <canvas id="chartDuty" class="strip"></canvas>
+  <div class="legend"><span><i class="sw" style="--c: var(--c-duty)"></i>PWM (%): powyżej zera dokręcanie, poniżej luzowanie</span></div>
+  </div>
   <p><button id="btnMark">Znacznik (przytrzymaj, gdy szpula się kręci)</button><br>
     <small>Znacznik trafia do pliku CSV i do strumienia próbek przez USB. Służy do szukania w pomiarze siły zależności, po której program rozpozna, że szpula oddaje żyłkę.</small></p>
   <p class="sub">Maks. w oknie <b id="cMax">–</b> · Średnia <b id="cAvg">–</b> · Próbek w sesji <b id="cN">0</b></p>
-  <p>Dane sesji są w pamięci strony (do 1 godziny). Eksport CSV zapisuje całą sesję. <button id="btnClearData">Wyczyść dane sesji</button></p>
+  <p>Dane sesji są w pamięci strony (do 1 godziny). Eksport CSV zapisuje całą sesję: siłę, położenie pokrętła, PWM silnika i stan regulatora w tych samych wierszach, z jednym znacznikiem czasu. <button id="btnClearData">Wyczyść dane sesji</button></p>
 </section>
 
 <section id="tab-log" hidden>
@@ -225,7 +237,7 @@ footer {
   <p class="kv">Odczyt surowy HX711: <b id="kvRaw">–</b><br>Próbki na sekundę: <b id="kvSps">–</b><br>Współczynnik kalibracji: <b id="kvScale">–</b><br>Offset (zero): <b id="kvOff">–</b></p>
   <p>1. Taruj przy luźnej żyłce: <button data-cmd="TARE" data-reload="900">Taruj</button></p>
   <p>2. Zawieś ciężarek o znanej masie na żyłce (kg, uśrednianie ok. 0,5 s):<br>
-    <input id="calMass" type="number" inputmode="decimal" step="0.01" min="0.05" max="50" value="1.00"> <button id="btnCal">Kalibruj</button></p>
+    <input id="calMass" type="number" inputmode="decimal" step="0.001" min="0.01" max="50" value="0.050"> <button id="btnCal">Kalibruj</button></p>
   <p class="bad" id="calErr"></p>
   </div>
   <div class="panel">
@@ -234,8 +246,9 @@ footer {
   <button data-cmd="ZERO" data-reload="400" data-confirm="Ustawić obecną pozycję jako zero (pełny luz)?">Zero tutaj</button>
   <button data-cmd="PMAX" data-reload="400" data-confirm="Ustawić obecną pozycję jako maksymalne dokręcenie?">Maksimum tutaj</button>
   <button data-cmd="PCLR" data-reload="400" data-confirm="Usunąć limity pozycji?">Usuń limity</button>
-  <button data-cmd="HOME" data-reload="400" data-confirm="Bazowanie odkręci hamulec aż do oporu. Kontynuować?">Bazowanie</button>
-  <p class="note">Zero to pełny luz, maksimum to najmocniejsze bezpieczne dokręcenie. Bazowanie działa tylko, gdy pokrętło ma mechaniczny ogranicznik.</p>
+  <p><button data-cmd="HOME2" data-reload="400" data-confirm="Bazowanie automatyczne: silnik odkręci pokrętło do oporu (zero), dokręci do oporu (limit górny), a potem wróci do obecnego ustawienia hamulca. Żyłka powinna być luźna. Kontynuować?">Bazowanie automatyczne</button>
+  <button data-cmd="HOME" data-reload="400" data-confirm="Bazowanie odkręci hamulec aż do oporu i ustawi tam zero. Limit górny się nie zmieni. Kontynuować?">Tylko zero (w lewo)</button></p>
+  <p class="note">Zero to pełny luz, maksimum to najmocniejsze bezpieczne dokręcenie. Bazowanie automatyczne ustawia zero przy lewym oporze, a limit górny 5% zakresu przed prawym oporem, i wraca do ustawienia sprzed bazowania. Opór to miejsce, w którym silnik staje. STOP przerywa bazowanie.</p>
   </div>
   <div class="panel">
   <h2>Tryb automatyczny</h2>
@@ -255,6 +268,8 @@ footer {
   <div class="panel">
   <h2>Siły i regulator</h2>
   <div id="numSettings"></div>
+  <button data-cmd="DEF" data-reload="400" data-confirm="Przywrócić domyślne nastawy sił i regulatora (cel 1 N, siła maks. 3 N, Kp 40, Ki 20 itd.)? Kalibracja i limity pozycji zostaną.">Przywróć nastawy domyślne</button>
+  <p class="note">Wartości domyślne są dobrane do prób bez wody (ciężarek ok. 50 g, ciągnięcie ręką ok. 2 N).</p>
   </div>
   <div class="panel">
   <h2>Kierunki obrotu</h2>
@@ -296,7 +311,7 @@ const store = {
 const prefs = Object.assign({ win: 30 }, store.get('prefs', {}));
 const savePrefs = () => store.set('prefs', prefs);
 const nf = (v, d) => v.toLocaleString('pl-PL', { minimumFractionDigits: d, maximumFractionDigits: d });
-const fmtF = v => nf(v, 1) + ' N';
+const fmtF = v => nf(v, 2) + ' N';   // 1.11H: dwa miejsca po przecinku (próby z siłami poniżej 1 N)
 const G_ACC = 9.81;   // masa na żyłce = siła / g
 const fmtDur = s => { s = Math.max(0, Math.round(s)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), r = s % 60;
   return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(r).padStart(2, '0'); };
@@ -314,8 +329,8 @@ function toast(msg, kind = '') {
   setTimeout(() => t.remove(), kind === 'e' ? 6000 : 3500);
 }
 // wersja strony (widoczna pod przyciskiem „Połącz”), pozwala sprawdzić, czy telefon nie trzyma starej kopii
-const APP_VER = '1.10H';
-const FW_REQ = '1.5H';   // wersja programu mikrokontrolera, z którą współpracuje ta strona
+const APP_VER = '1.12H';
+const FW_REQ = '1.6H';   // wersja programu mikrokontrolera, z którą współpracuje ta strona
 $('appVer').textContent = 'Wersja strony ' + APP_VER;
 // błędy skryptu pokazywane na ekranie zamiast cichego zatrzymania
 window.addEventListener('error', e => toast('Błąd strony: ' + e.message, 'e'));
@@ -347,18 +362,20 @@ const CODES = {
   4: ['Tryb ręczny', v => WHY_MAN[v] ?? ''],
   5: ['Tryb automatyczny', v => 'cel ' + fmtF(v / 100)],
   6: ['Zapisano punkt charakterystyki hamulca', v => fmtF(v / 100)],
+  7: ['Bazowanie zakończone', v => v > 0 ? 'zakres pokrętła 0–' + v + ' imp.' : 'zero pokrętła ustalone'],
   40: ['Niski stan baterii', V],
   41: ['Przeciążenie: siła powyżej maksymalnej, hamulec luzowany', v => fmtF(v / 100)],
   42: ['Brak pomiaru akumulatora: akumulator odłączony, wyłącznik wyłączony albo brak dzielnika napięcia', V],
   46: ['Ruch ręczny przerwany: brak sygnału z telefonu'],
   47: ['Charakterystyka hamulca niepoprawna: siła nie rośnie z położeniem – usuń punkty i wyznacz ją ponownie', v => v + ' pkt'],
   48: ['Punkt charakterystyki nie został zapisany', v => WHY_DPT[v] ?? ''],
+  49: ['Bazowanie przerwane', v => ({ 1: 'silnik nie trafił na opór w ciągu 60 s', 2: 'za mały zakres ruchu pokrętła – sprawdź połączenie silnika z pokrętłem' }[v] ?? '')],
   80: ['Brak danych z HX711 – sprawdź przewody DT, SCK i zasilanie'],
   82: ['Tryb automatyczny niedostępny: czujnik nieskalibrowany'],
   83: ['Silnik zablokowany: brak impulsów enkodera', v => 'pozycja ' + v],
   84: ['Enkoder liczy w przeciwną stronę – użyj „Odwróć enkoder”', v => 'zmiana ' + v + ' imp.'],
   85: ['Krytycznie niski stan baterii – napęd wyłączony', V],
-  86: ['Brak sygnału silnika: enkoder nie dał żadnego impulsu – sprawdź podłączenie silnika i enkodera. Przy bazowaniu tuż po włączeniu: jeśli pokrętło stało już na ograniczniku, odkręć je trochę ruchem ręcznym i powtórz'],
+  86: ['Brak sygnału silnika: enkoder nie dał żadnego impulsu – sprawdź podłączenie silnika i enkodera. Przy bazowaniu tylko w lewo: jeśli pokrętło stało już przy lewym oporze, dokręć je trochę ruchem ręcznym i powtórz'],
   200: ['Połączono przez Bluetooth'],
   201: ['Połączenie zerwane'],
   202: ['Ponowne łączenie', v => 'próba ' + v],
@@ -415,6 +432,8 @@ const samples = [];        // { w, f, tgt, pos, duty, bat, mode, fh, mk }
 const MAX_SAMPLES = 72000; // 1 h przy 20 Hz
 const REG_TXT = { 0: '–', 1: 'Czuwa: żyłka luźna', 2: 'Trzyma: siła w granicach celu', 3: 'Luzuje hamulec (PI): siła powyżej celu',
   4: 'Dokręca krokami do ustawienia z chwili włączenia trybu', 5: 'Przeciążenie: luzowanie awaryjne', 6: 'Dokręca krokami ponad ustawienie: siła poniżej progu' };
+// fazy bazowania (w trybie 2 pole stanu regulatora niesie numer fazy)
+const HOME_TXT = { 1: 'luzowanie do lewego oporu (zero).', 2: 'postój.', 3: 'dokręcanie do prawego oporu (limit górny).', 4: 'powrót do ustawienia sprzed bazowania.' };
 let markOn = false;
 
 // szacowana siła hamowania z charakterystyki (punkty [położenie, siła] z urządzenia)
@@ -439,7 +458,7 @@ function onTel(t) {
   if (t.f > st.peak) st.peak = t.f;
   if (cfg.thr !== undefined && t.f > cfg.thr) st.holdS += dtS;
   const dh = (t.flags & 64) ? dragAt(t.pos) : null;
-  samples.push({ w: now, f: t.f, tgt: t.mode === 1 ? cfg.tgt : null, pos: t.pos, duty: t.duty, bat: t.bat, mode: t.mode,
+  samples.push({ w: now, td: t.t, f: t.f, tgt: t.mode === 1 ? cfg.tgt : null, pos: t.pos, duty: t.duty, bat: t.bat, mode: t.mode, reg: t.reg,
     fh: dh ? dh.f : null, mk: markOn });
   if (samples.length > MAX_SAMPLES) samples.splice(0, samples.length - MAX_SAMPLES);
   alarmCheck(t);
@@ -601,14 +620,14 @@ function scheduleRender() { if (!renderPending) { renderPending = true; requestA
 function render() {
   renderPending = false;
   const t = st.tel, cfg = st.cfg || {}, live = !!t && st.link === 'on';
-  const fmax = cfg.fmax || 40;
+  const fmax = cfg.fmax || 3;
   if (!live) {
     $('fVal').textContent = '–'; $('mVal').textContent = '–'; $('fPct').textContent = '–'; $('fMaxTxt').textContent = cfg.fmax ? fmtF(fmax) : '–';
     $('bBat').textContent = '–'; $('bHx').textContent = '–';
   } else {
     const cal = t.flags & 2;
-    $('fVal').textContent = cal ? nf(t.f, 1) : '–';
-    $('mVal').textContent = cal ? nf(t.f / G_ACC, 2) : '–';
+    $('fVal').textContent = cal ? nf(t.f, 2) : '–';
+    $('mVal').textContent = cal ? nf(t.f / G_ACC, 3) : '–';
     const pct = Math.max(0, t.f / fmax * 100);
     $('fPct').textContent = cal ? Math.round(pct) + '%' : 'brak kalibracji';
     $('fMaxTxt').textContent = fmtF(fmax);
@@ -627,8 +646,8 @@ function render() {
       ', hamulec jest dokręcany krokami do ' + fmtF(cfg.tgt - cfg.doff) + ', najpierw do ustawienia z chwili włączenia trybu' +
       ({ 0: '.', 1: ', a potem dalej (zgoda: zawsze).', 2: ', a dalej tylko wtedy, gdy szpula oddaje żyłkę.' }[cfg.zg] ?? '.');
     const rs = $('regState');
-    rs.textContent = t.mode === 2 ? 'Bazowanie…' : REG_TXT[t.reg] ?? '–';
-    $('modeErr').textContent = t.mode === 2 ? 'Trwa bazowanie – odkręcanie do oporu.' : (t.flags & 128) ? 'Bateria krytycznie niska – napęd wyłączony.' : '';
+    rs.textContent = t.mode === 2 ? 'Bazowanie: ' + (HOME_TXT[t.reg] ?? '…') : REG_TXT[t.reg] ?? '–';
+    $('modeErr').textContent = t.mode === 2 ? 'Trwa bazowanie – ' + (HOME_TXT[t.reg] ?? '…') + ' STOP przerywa.' : (t.flags & 128) ? 'Bateria krytycznie niska – napęd wyłączony.' : '';
 
     // szacowana siła hamowania z położenia pokrętła
     const dh = (t.flags & 64) ? dragAt(t.pos) : null;
@@ -691,7 +710,7 @@ function renderCfg() {
     if (inp && document.activeElement !== inp && typeof c[s.id] === 'number') inp.value = +c[s.id].toFixed(2);
   }
   const r = $('tgtRange');
-  r.max = c.fmax; r.step = 0.5;
+  r.max = c.fmax; r.step = 0.05;
   if (!tgtDirty) { r.value = c.tgt; $('tgtOut').textContent = fmtF(c.tgt); }
   scheduleRender();
 }
@@ -734,14 +753,14 @@ $('jogSpeed').addEventListener('input', e => $('jogSpeedOut').textContent = e.ta
 let tgtDirty = false, tgtTimer = null;
 function setTarget(v) {
   const c = st.cfg; if (!c) return;
-  v = Math.min(c.fmax, Math.max(0.5, Math.round(v * 2) / 2));
+  v = Math.min(c.fmax, Math.max(0.05, Math.round(v * 20) / 20));   // co 0,05 N
   $('tgtRange').value = v; $('tgtOut').textContent = fmtF(v);
   tgtDirty = true; clearTimeout(tgtTimer);
-  tgtTimer = setTimeout(async () => { await send('TGT ' + v.toFixed(1)); tgtDirty = false; readCfg(); }, 350);
+  tgtTimer = setTimeout(async () => { await send('TGT ' + v.toFixed(2)); tgtDirty = false; readCfg(); }, 350);
 }
 $('tgtRange').addEventListener('input', e => setTarget(+e.target.value));
-$('tgtMinus').addEventListener('click', () => setTarget(+$('tgtRange').value - 1));
-$('tgtPlus').addEventListener('click', () => setTarget(+$('tgtRange').value + 1));
+$('tgtMinus').addEventListener('click', () => setTarget(+$('tgtRange').value - 0.1));
+$('tgtPlus').addEventListener('click', () => setTarget(+$('tgtRange').value + 0.1));
 
 $('btnStop').addEventListener('click', () => { stopJog(); send('STOP'); });
 $('btnPeakReset').addEventListener('click', () => { st.peak = 0; st.holdS = 0; scheduleRender(); });
@@ -750,12 +769,12 @@ $('btnPeakReset').addEventListener('click', () => { st.peak = 0; st.holdS = 0; s
 //  Ustawienia
 // ====================================================================
 const NUM_SETTINGS = [
-  { id: 'fmax', cmd: 'FMAX', label: 'Siła maksymalna', help: 'Powyżej niej hamulec jest luzowany w każdym trybie', force: true, min: 1, max: 300 },
+  { id: 'fmax', cmd: 'FMAX', label: 'Siła maksymalna', help: 'Powyżej niej hamulec jest luzowany w każdym trybie', force: true, min: 0.2, max: 300 },
   { id: 'thr', cmd: 'THR', label: 'Próg napiętej żyłki', help: 'Poniżej progu regulator nie działa', force: true, min: 0, max: 50 },
   { id: 'kp', cmd: 'KP', label: 'Wzmocnienie Kp', help: 'Część proporcjonalna regulatora', unit: '%/N', min: 0, max: 500 },
   { id: 'ki', cmd: 'KI', label: 'Wzmocnienie Ki', help: 'Część całkująca regulatora', unit: '%/(N·s)', min: 0, max: 500 },
   { id: 'maxd', cmd: 'MAXD', label: 'Maks. wypełnienie PWM', help: 'Ogranicza prędkość i moment silnika', unit: '%', min: 20, max: 100 },
-  { id: 'don', cmd: 'DON', label: 'Próg rozpoczęcia dokręcania', help: 'Dokręcanie zaczyna się, gdy siła spadnie o tyle poniżej celu', force: true, min: 0.2, max: 50 },
+  { id: 'don', cmd: 'DON', label: 'Próg rozpoczęcia dokręcania', help: 'Dokręcanie zaczyna się, gdy siła spadnie o tyle poniżej celu', force: true, min: 0.02, max: 50 },
   { id: 'doff', cmd: 'DOFF', label: 'Próg końca dokręcania', help: 'Seria kroków kończy się, gdy siła wróci do celu minus ta wartość; mniejszy niż próg rozpoczęcia', force: true, min: 0, max: 50 },
   { id: 'step', cmd: 'STEP', label: 'Krok pokrętła', help: 'Zmiana położenia w jednym kroku dokręcania', unit: 'imp.', min: 10, max: 20000 },
   { id: 'pause', cmd: 'PAUSE', label: 'Przerwa po kroku', help: 'Czas od zatrzymania silnika do kolejnego kroku', unit: 'ms', min: 0, max: 5000 },
@@ -784,7 +803,7 @@ document.querySelectorAll('[data-cmd]').forEach(b => b.addEventListener('click',
 }));
 $('btnCal').addEventListener('click', () => {
   const m = $('calMass').valueAsNumber;
-  if (isNaN(m) || m < 0.05 || m > 50) { $('calErr').textContent = 'Podaj masę od 0,05 do 50 kg.'; return; }
+  if (isNaN(m) || m < 0.01 || m > 50) { $('calErr').textContent = 'Podaj masę od 0,01 do 50 kg.'; return; }
   $('calErr').textContent = ''; sendAndReload('CAL ' + m.toFixed(3), 900);
 });
 $('btnClrErr').addEventListener('click', () => send('CLR'));
@@ -846,13 +865,17 @@ $('btnPause').addEventListener('click', () => {
 $('btnClearData').addEventListener('click', () => { if (confirm('Usunąć dane sesji z wykresu?')) { samples.length = 0; st.peak = 0; st.holdS = 0; drawChart(); scheduleRender(); } });
 $('btnCsv').addEventListener('click', () => {
   if (!samples.length) { toast('Brak danych do eksportu.'); return; }
-  const rows = ['czas;t_s;sila_N;cel_N;pozycja_imp;pwm_proc;bateria_V;tryb;sila_hamowania_N;znacznik'];
+  // 1.12H: dodane kolumny czas_urzadzenia_ms (zegar mikrokontrolera, zgodny ze strumieniem USB) i stan_regulatora
+  const rows = ['czas;t_s;czas_urzadzenia_ms;sila_N;cel_N;pozycja_imp;pwm_proc;stan_regulatora;bateria_V;tryb;sila_hamowania_N;znacznik'];
   const w0 = samples[0].w;
-  for (const s of samples) rows.push([new Date(s.w).toISOString(), ((s.w - w0) / 1000).toFixed(2), s.f.toFixed(2).replace('.', ','),
-    s.tgt == null ? '' : s.tgt.toFixed(2).replace('.', ','), s.pos, s.duty, s.bat.toFixed(3).replace('.', ','), ['reczny', 'auto', 'bazowanie'][s.mode] ?? s.mode,
+  for (const s of samples) rows.push([new Date(s.w).toISOString(), ((s.w - w0) / 1000).toFixed(2), s.td ?? '', s.f.toFixed(2).replace('.', ','),
+    s.tgt == null ? '' : s.tgt.toFixed(2).replace('.', ','), s.pos, s.duty, regCsv(s), s.bat.toFixed(3).replace('.', ','), ['reczny', 'auto', 'bazowanie'][s.mode] ?? s.mode,
     s.fh == null ? '' : s.fh.toFixed(2).replace('.', ','), s.mk ? 1 : 0].join(';'));
   download('hamulec_sesja_' + new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-') + '.csv', '﻿' + rows.join('\n'));
 });
+// stan regulatora w CSV (w bazowaniu: numer fazy)
+const REG_CSV = { 0: '', 1: 'czuwa', 2: 'trzyma', 3: 'luzuje_PI', 4: 'dokreca_do_nastawy', 5: 'przeciazenie', 6: 'dokreca_ponad_nastawe' };
+function regCsv(s) { if (s.reg == null) return ''; return s.mode === 2 ? 'bazowanie_faza_' + s.reg : (REG_CSV[s.reg] ?? s.reg); }
 function drawChartThrottled() { const n = performance.now(); if (n - lastDraw > 90) { lastDraw = n; drawChart(); } }
 function niceStep(range, n) { const raw = range / n, p = Math.pow(10, Math.floor(Math.log10(raw))), m = raw / p; return (m < 1.5 ? 1 : m < 3 ? 2 : m < 7 ? 5 : 10) * p; }
 function lowerBound(arr, w) { let lo = 0, hi = arr.length; while (lo < hi) { const m = (lo + hi) >> 1; if (arr[m].w < w) lo = m + 1; else hi = m; } return lo; }
@@ -866,12 +889,12 @@ function drawChart() {
   const P = { l: 46, r: 8, t: 8, b: 24 }, pw = W - P.l - P.r, ph = H - P.t - P.b;
   const win = prefs.win * 1000, tEnd = chartPaused ? pausedAt : Date.now(), t0 = tEnd - win;
   const i0 = lowerBound(samples, t0), i1 = lowerBound(samples, tEnd + 1);
-  const fmax = st.cfg?.fmax || 40;
+  const fmax = st.cfg?.fmax || 3;
   let maxF = 0, sum = 0;
   for (let i = i0; i < i1; i++) { maxF = Math.max(maxF, samples[i].f); sum += samples[i].f; }
   const n = i1 - i0;
   $('cMax').textContent = n ? fmtF(maxF) : '–'; $('cAvg').textContent = n ? fmtF(sum / n) : '–'; $('cN').textContent = samples.length;
-  const yMax = Math.max(fmax * 1.1, maxF * 1.1, 5);
+  const yMax = Math.max(fmax * 1.1, maxF * 1.1, 0.5);
   const X = w => P.l + (w - t0) / win * pw, Y = f => P.t + ph - f / yMax * ph;
 
   ctx.font = '12px system-ui, sans-serif'; ctx.fillStyle = col('--mute'); ctx.strokeStyle = col('--line'); ctx.lineWidth = 1;
@@ -880,7 +903,7 @@ function drawChart() {
   for (let v = 0; v <= yMax + 1e-9; v += ys) {
     const y = P.t + ph - v / yMax * ph;
     ctx.beginPath(); ctx.moveTo(P.l, Math.round(y) + .5); ctx.lineTo(W - P.r, Math.round(y) + .5); ctx.stroke();
-    ctx.fillText(nf(v, ys < 1 ? 1 : 0), P.l - 6, y);
+    ctx.fillText(nf(v, ys < 0.1 ? 2 : ys < 1 ? 1 : 0), P.l - 6, y);
   }
   ctx.textAlign = 'center'; ctx.textBaseline = 'top';
   const xs = prefs.win / 6;
@@ -930,6 +953,77 @@ function drawChart() {
     ctx.fillStyle = col('--mute'); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillText(st.link === 'off' ? 'Połącz z urządzeniem' : 'Czekam na dane…', P.l + pw / 2, P.t + ph / 2);
   }
+  drawMotorCharts(t0, win, i0, i1);
+}
+
+// ---- wykresy pracy silnika: to samo okno czasu i te same marginesy co wykres siły,
+//      więc ten sam punkt w poziomie to ta sama chwila na wszystkich trzech wykresach ----
+function drawMotorCharts(t0, win, i0, i1) {
+  const c = st.cfg || {};
+  let pMin = Infinity, pMax = -Infinity;
+  for (let i = i0; i < i1; i++) { const v = samples[i].pos; if (v < pMin) pMin = v; if (v > pMax) pMax = v; }
+  const refs = [];
+  if (c.zk) { refs.push(0); if (c.pmax > 0) refs.push(c.pmax); }
+  for (const v of refs) { pMin = Math.min(pMin, v); pMax = Math.max(pMax, v); }
+  if (!isFinite(pMin)) { pMin = 0; pMax = c.pmax > 0 ? c.pmax : 100; }
+  if (pMax - pMin < 20) { pMin -= 10; pMax += 10; }
+  const pad = (pMax - pMin) * 0.06;
+  drawStrip($('chartPos'), { t0, win, i0, i1, get: s => s.pos, yMin: pMin - pad, yMax: pMax + pad, color: '--c-pos', refs, unit: 'imp.' });
+  drawStrip($('chartDuty'), { t0, win, i0, i1, get: s => s.duty, yMin: -105, yMax: 105, color: '--c-duty', refs: [0], ticks: [-100, -50, 0, 50, 100], unit: '%' });
+}
+function drawStrip(cv, o) {
+  const dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
+  if (!W || !H) return;
+  if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+  const ctx = cv.getContext('2d'); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
+  const css = getComputedStyle(document.documentElement), v = n => css.getPropertyValue(n).trim();
+  const P = { l: 46, r: 8, t: 8, b: 24 }, pw = W - P.l - P.r, ph = H - P.t - P.b;
+  const X = w => P.l + (w - o.t0) / o.win * pw, Y = y => P.t + ph - (y - o.yMin) / (o.yMax - o.yMin) * ph;
+
+  // siatka i opis osi Y
+  ctx.font = '12px system-ui, sans-serif'; ctx.fillStyle = v('--mute'); ctx.strokeStyle = v('--line'); ctx.lineWidth = 1;
+  ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+  let ticks = o.ticks;
+  if (!ticks) { const st_ = niceStep(o.yMax - o.yMin, 3); ticks = []; for (let y = Math.ceil(o.yMin / st_) * st_; y <= o.yMax; y += st_) ticks.push(y); }
+  for (const y of ticks) {
+    const yy = Math.round(Y(y)) + .5;
+    ctx.beginPath(); ctx.moveTo(P.l, yy); ctx.lineTo(W - P.r, yy); ctx.stroke();
+    ctx.fillText(String(Math.round(y)), P.l - 6, yy);
+  }
+  ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+  const xs = o.win / 1000 / 6;
+  for (let k = 0; k <= 6; k++) {
+    ctx.textAlign = k === 6 ? 'right' : 'center';
+    ctx.fillText(k === 6 ? 'teraz' : '−' + fmtDur(o.win / 1000 - k * xs), k === 6 ? W - P.r : P.l + k / 6 * pw, H - P.b + 6);
+  }
+
+  // znacznik (tło), jak na wykresie siły
+  ctx.fillStyle = v('--c-mark');
+  for (let i = o.i0; i < o.i1; i++) if (samples[i].mk) {
+    const xa = X(samples[i].w), xb = i + 1 < samples.length ? X(samples[i + 1].w) : xa + 2;
+    ctx.fillRect(xa, P.t, Math.max(1, xb - xa), ph);
+  }
+  // linie odniesienia
+  ctx.setLineDash([6, 5]); ctx.strokeStyle = v('--mute'); ctx.lineWidth = 1.5;
+  for (const r of o.refs || []) { const y = Y(r); ctx.beginPath(); ctx.moveTo(P.l, y); ctx.lineTo(W - P.r, y); ctx.stroke(); }
+  ctx.setLineDash([]);
+
+  // przebieg: obwiednia min/max na kolumnę pikseli przy dużej liczbie próbek
+  const n = o.i1 - o.i0;
+  if (n < 2) return;
+  ctx.strokeStyle = v(o.color); ctx.lineWidth = 2; ctx.lineJoin = 'round'; ctx.beginPath();
+  if (n <= pw * 2) {
+    for (let i = o.i0; i < o.i1; i++) { const x = X(samples[i].w), y = Y(o.get(samples[i])); i === o.i0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y); }
+  } else {
+    let col0 = -1, mn = 0, mx = 0, first = true;
+    const flush = c => { const x = P.l + c + .5; if (first) { ctx.moveTo(x, Y(mx)); first = false; } else ctx.lineTo(x, Y(mx)); ctx.lineTo(x, Y(mn)); };
+    for (let i = o.i0; i < o.i1; i++) {
+      const c = Math.floor((samples[i].w - o.t0) / o.win * pw), val = o.get(samples[i]);
+      if (c !== col0) { if (col0 >= 0) flush(col0); col0 = c; mn = mx = val; } else { mn = Math.min(mn, val); mx = Math.max(mx, val); }
+    }
+    if (col0 >= 0) flush(col0);
+  }
+  ctx.stroke();
 }
 window.addEventListener('resize', () => drawChart());
 

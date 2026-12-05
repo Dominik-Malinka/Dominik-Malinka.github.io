@@ -55,6 +55,24 @@
 //  - wartość zadana, siła maksymalna, progi, nastawy DON/DOFF, punkty charakterystyki,
 //    telemetria (0,01 N) i zdarzenia w N; Kp w %/N, Ki w %/(N*s),
 //  - nowe klucze NVS dla wielkości w N (stare nastawy w kg są pomijane, kalibracja zostaje).
+//
+//  Zmiany 1.6H (strona v1.11H), na bazie 1.4H (pliku 1.5H nie odnaleziono):
+//  - próby bez wody (ciężarek ok. 50 g = 0,49 N, ciągnięcie ręką ok. 2 N): wartości domyślne
+//    przeskalowane ok. 10 razy w dół – cel 1,0 N, siła maks. 3,0 N, próg napiętej żyłki 0,15 N,
+//    DON 0,3 N, DOFF 0,1 N; wzmocnienia 10 razy w górę – Kp 40 %/N, Ki 20 %/(N*s); strefa
+//    nieczułości PI max(0,05 N; 5% celu); najmniejsza siła punktu charakterystyki 0,1 N,
+//  - dolne granice komend dla małych sił: TGT od 0,05 N, FMAX od 0,2 N, DON od 0,02 N,
+//    CAL od 0,01 kg,
+//  - nowe klucze NVS dla celu, sił, progów i wzmocnień (po wgraniu program startuje
+//    z nowymi wartościami; kalibracja, limit, kierunki i korekta baterii zostają),
+//  - komenda DEF: przywraca domyślne nastawy sił i regulatora (bez kalibracji i limitów),
+//  - komenda HOME2: bazowanie automatyczne – w lewo do oporu (zero), w prawo do oporu
+//    (limit górny = opór minus margines), potem powrót do położenia sprzed bazowania;
+//    w trakcie bazowania stan regulatora w telemetrii = faza bazowania (1–4),
+//  - HOME (tylko w lewo) zostaje; brak jakiegokolwiek ruchu enkodera przy bazowaniu daje E86,
+//  - zdarzenia: I7 bazowanie zakończone, W42 brak pomiaru akumulatora, W49 bazowanie
+//    przerwane (1 – brak oporu w 60 s, 2 – za mały zakres pokrętła), E86 brak impulsów enkodera.
+//  Wszystkie nastawy regulatora to wartości startowe do strojenia na stanowisku.
 // =====================================================================
 
 #include <Arduino.h>
@@ -62,7 +80,7 @@
 #include <Preferences.h>
 #include "soc/gpio_reg.h"
 
-#define FW_VERSION "1.4H"
+#define FW_VERSION "1.6H"
 
 static const float G_ACC = 9.81f;     // m/s^2 – przeliczenie masy ciężarka kalibracyjnego na siłę
 
@@ -85,9 +103,10 @@ static const uint8_t PIN_HX_DT  = D9;   // GPIO8
 // ----------------------------- KODY ZDARZEŃ --------------------------
 // 1–39 informacje, 40–79 ostrzeżenia, 80–119 błędy (opisy w aplikacji)
 enum : uint8_t {
-  I_BOOT = 1, I_BLE_CONN = 2, I_BLE_DISC = 3, I_MODE_MAN = 4, I_MODE_AUTO = 5, I_DMAP_PT = 6,
-  W_BAT_LOW = 40, W_OVERLOAD = 41, W_JOG_TIMEOUT = 46, W_DMAP_BAD = 47, W_DMAP_PT = 48,
-  E_HX_TIMEOUT = 80, E_NOT_CAL = 82, E_STALL = 83, E_ENC_DIR = 84, E_BAT_CRIT = 85
+  I_BOOT = 1, I_BLE_CONN = 2, I_BLE_DISC = 3, I_MODE_MAN = 4, I_MODE_AUTO = 5, I_DMAP_PT = 6, I_HOME = 7,
+  W_BAT_LOW = 40, W_OVERLOAD = 41, W_BAT_NONE = 42, W_JOG_TIMEOUT = 46, W_DMAP_BAD = 47, W_DMAP_PT = 48,
+  W_HOME = 49,
+  E_HX_TIMEOUT = 80, E_NOT_CAL = 82, E_STALL = 83, E_ENC_DIR = 84, E_BAT_CRIT = 85, E_NO_ENC = 86
 };
 
 // ----------------------------- PARAMETRY STAŁE -----------------------
@@ -95,8 +114,16 @@ static const uint32_t PWM_FREQ   = 20000;
 static const uint8_t  PWM_BITS   = 10;
 static const int      PWM_MAX    = (1 << PWM_BITS) - 1;
 static const int      MIN_DUTY   = 25;     // % – minimum, przy którym silnik rusza
-static const int      HOME_DUTY  = 35;     // % – bazowanie
+static const int      HOME_DUTY  = 35;     // % – bazowanie (od niego zależy, przy jakim momencie silnik „trafi na opór”)
 static const int32_t  POS_TOL    = 5;      // imp. – tolerancja pozycji bazowej
+static const uint32_t HOME_TIMEOUT_MS = 60000; // brak oporu w tym czasie – bazowanie przerwane
+static const uint32_t HOME_START_MS   = 600;   // rozruch: przez ten czas brak ruchu nie oznacza oporu
+static const uint32_t HOME_STILL_MS   = 300;   // brak impulsów przez ten czas = opór
+static const uint32_t HOME_PAUSE_MS   = 300;   // postój między lewym a prawym oporem
+static const int32_t  HOME_MOVE_MIN   = 10;    // imp. – mniejsza zmiana to nie ruch (luz, drgania)
+static const int32_t  HOME_MIN_RANGE  = 100;   // imp. – mniejszy zakres pokrętła uznawany za błąd
+static const int      HOME_MARGIN_PCT = 5;     // % zakresu – limit górny tyle przed prawym oporem
+static const int32_t  HOME_MARGIN_MIN = 20;    // imp. – margines co najmniej tyle
 static const uint32_t CTRL_MS    = 20;     // okres regulatora (50 Hz)
 static const uint32_t TEL_MS     = 50;     // okres telemetrii (20 Hz)
 static const uint32_t BAT_MS     = 500;
@@ -109,18 +136,19 @@ static const int      AVG_N      = 40;     // próbki do tarowania/kalibracji (~
 struct Settings {
   int32_t offset = 0;      // odczyt HX711 bez obciążenia
   float   scale  = 0;      // jednostki surowe na 1 kg masy ciężarka kalibracyjnego (0 = brak kalibracji)
-  float   target = 20.0f;  // N – wartość zadana w trybie auto
-  float   fmax   = 40.0f;  // N – siła maksymalna (bezpieczeństwo)
-  float   thr    = 3.0f;   // N – próg napięcia żyłki
-  float   kp     = 4.0f;   // %/N
-  float   ki     = 2.0f;   // %/(N*s)
+  // wartości domyślne 1.6H dobrane do prób bez wody (ok. 0,5–2 N); na łowisku ok. 10 razy większe siły
+  float   target = 1.0f;   // N – wartość zadana w trybie auto
+  float   fmax   = 3.0f;   // N – siła maksymalna (bezpieczeństwo)
+  float   thr    = 0.15f;  // N – próg napięcia żyłki
+  float   kp     = 40.0f;  // %/N
+  float   ki     = 20.0f;  // %/(N*s)
   uint8_t maxd   = 80;     // % – maks. wypełnienie PWM
   int32_t pmax   = 0;      // imp. – górny limit pozycji (0 = brak limitów)
   float   bcal   = 1.0f;   // korekta pomiaru baterii
   bool    minv   = false;  // odwrócenie kierunku silnika
   bool    einv   = false;  // odwrócenie kierunku enkodera
-  float   don    = 3.0f;   // N – odległość progu rozpoczęcia dokręcania od wartości zadanej
-  float   doff   = 1.0f;   // N – odległość progu końca dokręcania od wartości zadanej (doff < don)
+  float   don    = 0.3f;   // N – odległość progu rozpoczęcia dokręcania od wartości zadanej
+  float   doff   = 0.1f;   // N – odległość progu końca dokręcania od wartości zadanej (doff < don)
   int32_t step   = 200;    // imp. – przyrost położenia pokrętła w jednym kroku dokręcania
   uint16_t pause = 400;    // ms – przerwa po zatrzymaniu ruchu przed kolejnym krokiem
   uint8_t zg     = 0;      // zgoda na dokręcanie ponad nastawę wędkarza: 0 nigdy, 1 zawsze, 2 wg charakterystyki
@@ -135,29 +163,37 @@ bool dmValid = false;            // co najmniej 2 punkty, siła niemalejąca z p
 Preferences prefs;
 void updateCfg();                 // definicja w części BLE, używana też po tarowaniu/kalibracji
 
+// 1.6H: klucze z sufiksem 6 dla celu, sił, progów i wzmocnień – nastawy z 1.4H (cel 20 N itd.)
+// nie są wczytywane, więc po wgraniu obowiązują nowe wartości domyślne
 void saveSettings() {
   prefs.putInt("off", S.offset);   prefs.putFloat("scale", S.scale);
-  prefs.putFloat("tgtN", S.target); prefs.putFloat("fmaxN", S.fmax);
-  prefs.putFloat("thrN", S.thr);   prefs.putFloat("kpN", S.kp);
-  prefs.putFloat("kiN", S.ki);     prefs.putUChar("maxd", S.maxd);
+  prefs.putFloat("tgt6", S.target); prefs.putFloat("fmax6", S.fmax);
+  prefs.putFloat("thr6", S.thr);   prefs.putFloat("kp6", S.kp);
+  prefs.putFloat("ki6", S.ki);     prefs.putUChar("maxd", S.maxd);
   prefs.putInt("pmax", S.pmax);    prefs.putFloat("bcal", S.bcal);
   prefs.putBool("minv", S.minv);   prefs.putBool("einv", S.einv);
-  prefs.putFloat("donN", S.don);
-  prefs.putFloat("doffN", S.doff); prefs.putInt("step", S.step);
+  prefs.putFloat("don6", S.don);
+  prefs.putFloat("doff6", S.doff); prefs.putInt("step", S.step);
   prefs.putUShort("pause", S.pause); prefs.putUChar("zg", S.zg);
   prefs.putFloat("slk", S.slk);
 }
 void loadSettings() {
   S.offset = prefs.getInt("off", S.offset);   S.scale  = prefs.getFloat("scale", S.scale);
-  S.target = prefs.getFloat("tgtN", S.target); S.fmax  = prefs.getFloat("fmaxN", S.fmax);
-  S.thr    = prefs.getFloat("thrN", S.thr);   S.kp     = prefs.getFloat("kpN", S.kp);
-  S.ki     = prefs.getFloat("kiN", S.ki);     S.maxd   = prefs.getUChar("maxd", S.maxd);
+  S.target = prefs.getFloat("tgt6", S.target); S.fmax  = prefs.getFloat("fmax6", S.fmax);
+  S.thr    = prefs.getFloat("thr6", S.thr);   S.kp     = prefs.getFloat("kp6", S.kp);
+  S.ki     = prefs.getFloat("ki6", S.ki);     S.maxd   = prefs.getUChar("maxd", S.maxd);
   S.pmax   = prefs.getInt("pmax", S.pmax);    S.bcal   = prefs.getFloat("bcal", S.bcal);
   S.minv   = prefs.getBool("minv", S.minv);   S.einv   = prefs.getBool("einv", S.einv);
-  S.don    = prefs.getFloat("donN", S.don);
-  S.doff   = prefs.getFloat("doffN", S.doff); S.step   = prefs.getInt("step", S.step);
+  S.don    = prefs.getFloat("don6", S.don);
+  S.doff   = prefs.getFloat("doff6", S.doff); S.step   = prefs.getInt("step", S.step);
   S.pause  = prefs.getUShort("pause", S.pause); S.zg   = prefs.getUChar("zg", S.zg);
   S.slk    = prefs.getFloat("slk", S.slk);
+}
+// DEF: domyślne nastawy sił i regulatora; kalibracja, limit pozycji, kierunki i korekta baterii bez zmian
+void defaultSettings() {
+  const Settings d;
+  S.target = d.target; S.fmax = d.fmax; S.thr = d.thr; S.kp = d.kp; S.ki = d.ki; S.maxd = d.maxd;
+  S.don = d.don; S.doff = d.doff; S.step = d.step; S.pause = d.pause; S.zg = d.zg; S.slk = d.slk;
 }
 bool calibrated() { return fabsf(S.scale) > 1.0f; }
 
@@ -217,8 +253,17 @@ float    batMv = 0;
 bool     batLow = false, batCrit = false, batPresent = false;
 
 int      motorDuty = 0;
+// bazowanie (1.6H): fazy – 1 w lewo do oporu, 2 postój, 3 w prawo do oporu, 4 powrót
+enum : uint8_t { HP_NONE = 0, HP_LEFT = 1, HP_PAUSE = 2, HP_RIGHT = 3, HP_BACK = 4 };
+uint8_t  homePhase = HP_NONE;
+bool     homeFull = false;       // HOME2: obie strony; HOME: tylko w lewo
+bool     homeMoved = false;      // czy w bieżącej fazie enkoder pokazał ruch
+bool     homeLeftStill = false;  // faza 1 bez ruchu (pokrętło mogło już stać przy lewym oporze)
 uint32_t homeStart = 0, homeLastMove = 0;
-int32_t  homeLastPos = 0;
+int32_t  homeLastPos = 0, homeStartPos = 0;
+int32_t  homeOrigPos = 0;        // położenie sprzed bazowania (po fazie 1 przeliczone na nowe zero)
+int32_t  homeBackTgt = 0;
+int8_t   homeBackDir = 0;
 
 // ----------------------------- DZIENNIK ZDARZEŃ -----------------------
 struct LogE { uint32_t t; uint32_t seq; uint8_t code; int32_t val; };
@@ -399,6 +444,9 @@ void batStep() {
   float mv = s / 16.0f * 2.0f * S.bcal;            // dzielnik 1:2
   batMv = (batMv == 0) ? mv : batMv + 0.3f * (mv - batMv);
   batPresent = batMv > 2500;
+  static bool batNoneLogged = false;               // W42 raz, do ponownego pojawienia się pomiaru
+  if (!batPresent && now >= 3000 && !batNoneLogged) { batNoneLogged = true; logEv(W_BAT_NONE, (int32_t)batMv); }
+  if (batPresent) batNoneLogged = false;
   if (!batPresent || now < 3000) return;
 
   if (!batLow && batMv < 3400) { batLow = true; logEv(W_BAT_LOW, (int32_t)batMv); }
@@ -429,18 +477,86 @@ int applyLimits(int duty, int32_t pos) {
   return duty;
 }
 
+// ---- bazowanie na oporze ----
+// HOME:  faza 1 – w lewo (luzowanie) do oporu, tam zero.
+// HOME2: faza 1, postój, faza 3 – w prawo (dokręcanie) do oporu, limit górny = opór minus
+//        margines, faza 4 – powrót do położenia sprzed bazowania (w granicach 0…limit),
+//        żeby bazowanie nie zmieniało ustawienia hamulca.
+// Opór = silnik zasilany, a enkoder nie daje impulsów przez HOME_STILL_MS.
+void homePhaseStart(uint8_t ph) {
+  homePhase = ph; homeStart = homeLastMove = millis();
+  homeStartPos = homeLastPos = encGet(); homeMoved = false;
+}
+void homeBegin(bool full) {
+  jogDuty = 0; integ = 0; mode = MODE_HOME; homeFull = full;
+  homeOrigPos = encGet(); homeLeftStill = false;
+  homePhaseStart(HP_LEFT);
+}
+void homeEnd() { homePhase = HP_NONE; mode = MODE_MAN; updateCfg(); }
+void homeFail(uint8_t code, int32_t val) { motorSet(0); homeEnd(); logEv(code, val); }
+
+bool homeStalled(int32_t pos, uint32_t now) {
+  if (pos != homeLastPos) {
+    homeLastPos = pos; homeLastMove = now;
+    if (abs(pos - homeStartPos) > HOME_MOVE_MIN) homeMoved = true;
+  }
+  return now - homeStart > HOME_START_MS && now - homeLastMove > HOME_STILL_MS;
+}
+
 int homeStep(int32_t pos) {
   uint32_t now = millis();
-  if (now - homeStart > 60000) { mode = MODE_MAN; return 0; }       // brak oporu w ciągu 60 s
-  if (pos != homeLastPos) { homeLastPos = pos; homeLastMove = now; }
-  if (now - homeStart > 600 && now - homeLastMove > 300) {   // silnik stoi mimo zasilania: opór
+  if (homePhase != HP_PAUSE && now - homeStart > HOME_TIMEOUT_MS) { homeFail(W_HOME, 1); return 0; }
+
+  switch (homePhase) {
+  case HP_LEFT:
+    if (!homeStalled(pos, now)) return -HOME_DUTY;
     motorSet(0);
+    if (!homeMoved) {
+      // tylko w lewo: nie da się odróżnić oporu od braku enkodera
+      if (!homeFull) { homeFail(E_NO_ENC, 0); return 0; }
+      homeLeftStill = true;                         // rozstrzygnie faza 3
+    }
+    homeOrigPos -= pos;                             // położenie sprzed bazowania względem nowego zera
     encSet(0); zeroKnown = true;
     prefs.putInt("pos", 0); prefs.putBool("zk", true);
-    mode = MODE_MAN;
+    if (!homeFull) { homeEnd(); logEv(I_HOME, 0); return 0; }
+    homePhaseStart(HP_PAUSE);
+    return 0;
+
+  case HP_PAUSE:
+    if (now - homeStart >= HOME_PAUSE_MS) homePhaseStart(HP_RIGHT);
+    return 0;
+
+  case HP_RIGHT: {
+    if (!homeStalled(pos, now)) return HOME_DUTY;
+    motorSet(0);
+    if (!homeMoved) {                               // brak ruchu w obie strony: brak sygnału enkodera
+      if (homeLeftStill) homeFail(E_NO_ENC, 0); else homeFail(W_HOME, 2);
+      return 0;
+    }
+    if (pos < HOME_MIN_RANGE) { homeFail(W_HOME, 2); return 0; }
+    int32_t margin = max(HOME_MARGIN_MIN, pos * HOME_MARGIN_PCT / 100);
+    S.pmax = pos - margin; saveSettings();
+    homeBackTgt = constrain(homeOrigPos, (int32_t)0, S.pmax);
+    homePhaseStart(HP_BACK);
+    homeBackDir = (homeBackTgt > pos) ? 1 : -1;      // tu zawsze -1: cel jest poniżej prawego oporu
     return 0;
   }
-  return -HOME_DUTY;
+
+  case HP_BACK: {
+    // koniec po minięciu celu w kierunku ruchu (silnik dobiega kilkadziesiąt impulsów) albo na oporze
+    bool reached = homeBackDir > 0 ? pos >= homeBackTgt - POS_TOL : pos <= homeBackTgt + POS_TOL;
+    if (reached || homeStalled(pos, now)) {
+      motorSet(0); homeEnd(); logEv(I_HOME, S.pmax);
+      return 0;
+    }
+    return homeBackDir * HOME_DUTY;
+  }
+
+  default:
+    homeEnd();
+    return 0;
+  }
 }
 
 // ---- tryb automatyczny: luzowanie regulatorem PI, dokręcanie algorytmem progowo-przyrostowym ----
@@ -480,7 +596,7 @@ int32_t tightenLimit(int32_t pos) {
 
 int hybStep(float dt, int32_t pos, uint32_t now) {
   const float r = S.target;
-  float db = fmaxf(0.5f, 0.05f * r);               // strefa nieczułości regulatora PI
+  float db = fmaxf(0.05f, 0.05f * r);              // strefa nieczułości regulatora PI (1.6H: dolna granica 0,05 N)
   float e  = force - r;
   if (force > S.thr && e > db) {                   // siła za duża: luzuj (regulator PI)
     if (stepActive) { stepActive = false; stepStopMs = now; }
@@ -541,7 +657,7 @@ void controlStep(float dt) {
   }
 
   if (batCrit) duty = 0;
-  else if (mode == MODE_HOME) duty = homeStep(pos);
+  else if (mode == MODE_HOME) { duty = homeStep(pos); if (mode == MODE_HOME) regState = homePhase; }
   else if (overload) {
     duty = -(int)S.maxd; regState = REG_OVERLOAD;
     if (stepActive) { stepActive = false; stepStopMs = now; }   // przeciążenie przerywa krok
@@ -725,16 +841,20 @@ void handleCmd(char* s) {
     logEv(I_MODE_AUTO, (int32_t)(S.target * 100));
     cfgChanged = true;
   }
-  else if (!strcmp(name, "STOP")) { jogDuty = 0; integ = 0; mode = MODE_MAN; motorSet(0); }
-  else if (!strcmp(name, "TGT"))  { if (argIn(a, 0.5f, S.fmax)) { S.target = a; cfgChanged = true; } }
+  else if (!strcmp(name, "STOP")) { jogDuty = 0; integ = 0; mode = MODE_MAN; homePhase = HP_NONE; motorSet(0); }
+  else if (!strcmp(name, "TGT"))  { if (argIn(a, 0.05f, S.fmax)) { S.target = a; cfgChanged = true; } }
   else if (!strcmp(name, "FMAX")) {
-    if (argIn(a, 1.0f, 300.0f)) { S.fmax = a; if (S.target > a) S.target = a; cfgChanged = true; }
+    if (argIn(a, 0.2f, 300.0f)) { S.fmax = a; if (S.target > a) S.target = a; cfgChanged = true; }
+  }
+  else if (!strcmp(name, "DEF"))  {                 // domyślne nastawy sił i regulatora
+    if (mode == MODE_AUTO) { mode = MODE_MAN; jogDuty = 0; motorSet(0); logEv(I_MODE_MAN, 0); }
+    defaultSettings(); integ = 0; cfgChanged = true;
   }
   else if (!strcmp(name, "THR"))  { if (argIn(a, 0.0f, 50.0f))  { S.thr = a;  cfgChanged = true; } }
   else if (!strcmp(name, "KP"))   { if (argIn(a, 0.0f, 500.0f)) { S.kp = a;   cfgChanged = true; } }
   else if (!strcmp(name, "KI"))   { if (argIn(a, 0.0f, 500.0f)) { S.ki = a;   cfgChanged = true; } }
   else if (!strcmp(name, "MAXD")) { if (argIn(a, 20.0f, 100.0f)) { S.maxd = (uint8_t)a; cfgChanged = true; } }
-  else if (!strcmp(name, "DON"))  { if (argIn(a, 0.2f, 50.0f) && a > S.doff) { S.don = a; cfgChanged = true; } }
+  else if (!strcmp(name, "DON"))  { if (argIn(a, 0.02f, 50.0f) && a > S.doff) { S.don = a; cfgChanged = true; } }
   else if (!strcmp(name, "DOFF")) { if (argIn(a, 0.0f, 50.0f) && a < S.don)  { S.doff = a; cfgChanged = true; } }
   else if (!strcmp(name, "STEP")) { if (argIn(a, 10.0f, 20000.0f)) { S.step = (int32_t)a; cfgChanged = true; } }
   else if (!strcmp(name, "PAUSE")) { if (argIn(a, 0.0f, 5000.0f)) { S.pause = (uint16_t)a; cfgChanged = true; } }
@@ -747,7 +867,7 @@ void handleCmd(char* s) {
     if (mode != MODE_MAN) why = 1;
     else if (!zeroKnown) why = 2;
     else if (!calibrated()) why = 3;
-    else if (isnan(pk) || pk < fmaxf(S.thr, 1.0f)) why = 4;
+    else if (isnan(pk) || pk < fmaxf(S.thr, 0.1f)) why = 4;   // 1.6H: było 1 N
     if (why) { logEv(W_DMAP_PT, why); return; }
     int32_t p = encGet();
     int i = 0;
@@ -766,7 +886,7 @@ void handleCmd(char* s) {
   else if (!strcmp(name, "STREAM")) { streamOn = !isnan(a) && a >= 0.5f; }
   else if (!strcmp(name, "MK"))   { marker = !isnan(a) && a >= 0.5f; }
   else if (!strcmp(name, "TARE")) { avgOp = OP_TARE; avgCnt = 0; avgAcc = 0; }
-  else if (!strcmp(name, "CAL"))  { if (argIn(a, 0.05f, 50.0f)) { calMass = a; avgOp = OP_CAL; avgCnt = 0; avgAcc = 0; } }
+  else if (!strcmp(name, "CAL"))  { if (argIn(a, 0.01f, 50.0f)) { calMass = a; avgOp = OP_CAL; avgCnt = 0; avgAcc = 0; } }
   else if (!strcmp(name, "ZERO")) { encSet(0); zeroKnown = true; prefs.putInt("pos", 0); prefs.putBool("zk", true); cfgChanged = true; }
   else if (!strcmp(name, "PMAX")) {
     int32_t p = encGet();
@@ -774,10 +894,8 @@ void handleCmd(char* s) {
     S.pmax = p; cfgChanged = true;
   }
   else if (!strcmp(name, "PCLR")) { S.pmax = 0; cfgChanged = true; }
-  else if (!strcmp(name, "HOME")) {
-    if (batCrit) return;
-    jogDuty = 0; mode = MODE_HOME; homeStart = millis(); homeLastMove = homeStart; homeLastPos = encGet();
-  }
+  else if (!strcmp(name, "HOME"))  { if (batCrit) return; homeBegin(false); }   // tylko w lewo, zero
+  else if (!strcmp(name, "HOME2")) { if (batCrit) return; homeBegin(true); }    // zero i limit górny
   else if (!strcmp(name, "BCAL")) {
     if (argIn(a, 2.5f, 4.5f) && batMv > 1000) {
       float uncal = batMv / S.bcal;
