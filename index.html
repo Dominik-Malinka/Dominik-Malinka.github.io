@@ -205,12 +205,16 @@ footer {
     <div class="jog"><button id="jogMinus">Luzuj (przytrzymaj)</button> <button id="jogPlus">Dokręć (przytrzymaj)</button></div>
     <p><label for="jogSpeed">Prędkość</label> <output id="jogSpeedOut">60%</output><input type="range" id="jogSpeed" min="25" max="100" step="5" value="60"></p>
     <p>Pozycja pokrętła <b id="posTxt">–</b><meter id="posBar" min="0" max="100" value="0"></meter></p>
+    <p class="sub" id="posForce"></p>
+    <p>Ustaw hamulec na <input type="number" id="hnVal" min="0.1" max="50" step="0.1" value="2" style="width:5em"> N poślizgu na belce
+      <button id="btnHn">Ustaw</button> <small id="hnHint"></small></p>
   </div>
   <div id="autoPanel" hidden>
     <p id="autoHelp">Siła zadana.</p>
     <div class="tgt"><button id="tgtMinus">−</button> <b id="tgtOut">–</b> <button id="tgtPlus">+</button></div>
     <input type="range" id="tgtRange" min="0.05" max="3" step="0.05" value="1">
     <p id="regState">–</p>
+    <p class="sub" id="modelTxt"></p>
   </div>
   </div>
 </section>
@@ -401,7 +405,7 @@ function toast(msg, kind = '') {
   setTimeout(() => t.remove(), kind === 'e' ? 6000 : 3500);
 }
 // wersja strony (widoczna pod przyciskiem „Połącz”), pozwala sprawdzić, czy telefon nie trzyma starej kopii
-const APP_VER = '1.14H.1';
+const APP_VER = '1.15H';
 const FW_REQ = '1.8H';   // wersja programu mikrokontrolera, z którą współpracuje ta strona
 $('appVer').textContent = 'Wersja strony ' + APP_VER;
 // błędy skryptu pokazywane na ekranie zamiast cichego zatrzymania
@@ -519,6 +523,26 @@ function dragAt(pos) {
   for (let i = 1; i < d.length; i++)
     if (pos <= d[i][0]) return { f: d[i - 1][1] + (d[i][1] - d[i - 1][1]) * (pos - d[i - 1][0]) / (d[i][0] - d[i - 1][0]), rel: 0 };
   return { f: d[d.length - 1][1], rel: 1 };
+}
+
+// 1.15H: położenie dla zadanej siły poślizgu na belce (odwrotność modelu, część rosnąca charakterystyki)
+function posForBeam(fb) {
+  const c = st.cfg; if (!c || !c.dmok || !Array.isArray(c.dm) || c.dm.length < 2) return null;
+  let d = c.dm, top = 0; while (top + 1 < d.length && d[top + 1][1] >= d[top][1]) top++;
+  const f = fb / (c.kb ?? 0.91);
+  if (f <= d[0][1]) return { p: d[0][0], rel: -1 };
+  for (let i = 1; i <= top; i++) if (f <= d[i][1]) {
+    const df = d[i][1] - d[i - 1][1];
+    return { p: Math.round(df > 0 ? d[i - 1][0] + (f - d[i - 1][1]) / df * (d[i][0] - d[i - 1][0]) : d[i - 1][0]), rel: 0 };
+  }
+  return { p: d[top][0], rel: 1 };
+}
+function hnHint(v) {
+  const r = posForBeam(v), c = st.cfg || {};
+  if (!r) return '(potrzebna charakterystyka)';
+  let p = r.p; if (c.pmax > 0 && p > c.pmax) p = c.pmax;
+  return '→ ' + p + ' imp.' + (c.pmax > 0 ? ' (' + Math.round(p / c.pmax * 100) + '%)' : '') +
+    (r.rel < 0 ? ', poniżej zmierzonego zakresu' : r.rel > 0 ? ', ponad największą zmierzoną siłę' : '');
 }
 
 function onTel(t) {
@@ -740,6 +764,14 @@ function render() {
     const lim = (t.flags & 4) && cfg.pmax > 0;
     $('posTxt').textContent = t.pos + ' imp.' + (lim ? ' (' + Math.round(t.pos / cfg.pmax * 100) + '%)' : '');
     $('posBar').value = lim ? Math.min(100, Math.max(0, t.pos / cfg.pmax * 100)) : 0;
+    // 1.15H: siła hamowania i siła poślizgu na belce obok procentu dokręcenia (model z punktów charakterystyki)
+    $('posForce').textContent = dh ? 'Dokręcenie ' + (lim ? Math.round(t.pos / cfg.pmax * 100) + '% · ' : '') +
+      'siła hamowania ' + (dh.rel < 0 ? '< ' : dh.rel > 0 ? '> ' : '≈ ') + fmtF(dh.f) +
+      ' · poślizg na belce ≈ ' + fmtF(dh.f * (cfg.kb ?? 0.91)) : '';
+    $('hnHint').textContent = hnHint(+$('hnVal').value);
+    $('modelTxt').textContent = cfg.ps > 0 ? 'Model hamulca: cel ' + fmtF(cfg.tgt) + ' na belce ≈ pozycja ' + cfg.ps + ' imp.' +
+      (cfg.pmax > 0 ? ' (' + Math.round(cfg.ps / cfg.pmax * 100) + '%)' : '') + (cfg.fl > 0 ? ' · granica luzowania ' + cfg.fl + ' imp.' : '') :
+      (cfg.mdl === 0 ? 'Model hamulca wyłączony (MDL 0).' : '');
 
     // dolny pasek
     const bp = Math.round(Math.min(100, Math.max(0, (t.bat - 3.3) / 0.9 * 100)));
@@ -830,6 +862,14 @@ for (const [id, dir] of [['jogMinus', -1], ['jogPlus', 1]]) {
 }
 document.addEventListener('visibilitychange', () => { if (document.hidden) stopJog(); });
 $('jogSpeed').addEventListener('input', e => $('jogSpeedOut').textContent = e.target.value + '%');
+// 1.15H: HN <N> – hamulec na siłę poślizgu na belce (tylko tryb ręczny, potrzebna charakterystyka)
+$('hnVal').addEventListener('input', e => $('hnHint').textContent = hnHint(+e.target.value));
+$('btnHn').addEventListener('click', () => {
+  const v = +$('hnVal').value;
+  if (!(v > 0)) { toast('Podaj siłę w N.'); return; }
+  if (!posForBeam(v)) { toast('Najpierw zapisz charakterystykę hamulca (Ustawienia → Zapisz punkt).'); return; }
+  send('HN ' + v.toFixed(2));
+});
 
 let tgtDirty = false, tgtTimer = null;
 function setTarget(v) {
