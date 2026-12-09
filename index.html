@@ -478,7 +478,7 @@ let markOn = false;
 function dmUsed(c) { return Array.isArray(c.dmc) && c.dmc.length === c.dm.length ? c.dm.map((p, i) => [p[0], c.dmc[i]]) : c.dm; }
 // 1.19H: skala położenia – 0% w pierwszym punkcie charakterystyki, 100% w ostatnim punkcie części rosnącej (p0, p100);
 // bez nich jak dotąd: 0…limit górny. Zwraca null, gdy skali nie ma.
-function pct(pos, c = st.cfg || {}) {
+function posPct(pos, c = st.cfg || {}) {
   if (c.p0 >= 0 && c.p100 > c.p0) return (pos - c.p0) / (c.p100 - c.p0) * 100;
   if (c.pmax > 0) return pos / c.pmax * 100;
   return null;
@@ -508,7 +508,7 @@ function hnHint(v) {
   const r = posForBeam(v), c = st.cfg || {};
   if (!r) return '(potrzebna charakterystyka)';
   let p = r.p; if (c.pmax > 0 && p > c.pmax) p = c.pmax;
-  const q = pct(p, c);
+  const q = posPct(p, c);
   return '→ ' + p + ' imp.' + (q !== null ? ' (' + Math.round(q) + '%)' : '') +
     (r.rel < 0 ? ', poniżej zmierzonego zakresu' : r.rel > 0 ? ', ponad największą zmierzoną siłę' : '');
 }
@@ -744,7 +744,7 @@ function render() {
       !(t.flags & 64) ? '(ustal zero pokrętła)' : (cfg.dm && cfg.dm.length >= 2) ? '(charakterystyka niepoprawna)' : '(brak charakterystyki – Ustawienia)';
 
     // pozycja
-    const q = (t.flags & 64) ? pct(t.pos, cfg) : null;   // 1.19H: 0% = pierwszy, 100% = ostatni punkt charakterystyki
+    const q = (t.flags & 64) ? posPct(t.pos, cfg) : null;   // 1.19H: 0% = pierwszy, 100% = ostatni punkt charakterystyki
     const lim = q !== null && ((cfg.p0 >= 0 && cfg.p100 > cfg.p0) || (t.flags & 4));
     $('posTxt').textContent = t.pos + ' imp.' + (lim ? ' (' + Math.round(q) + '%)' : '');
     $('posBar').value = lim ? Math.min(100, Math.max(0, q)) : 0;
@@ -756,7 +756,7 @@ function render() {
     $('modelTxt').textContent = cfg.alg === 2 ? (dh ? 'Szpula ślizga się przy ≈ ' + fmtF(dh.f * (cfg.kb ?? 0.88)) + ' (dokręcany do siły zmierzonej + ' + fmtF(cfg.mrg ?? 0.5) + ')' : '') +
       (cfg.pn > 0 ? ' · punkt neutralny ' + cfg.pn + ' imp. (' + (cfg.neu ?? 70) + '%)' : '') :
       cfg.ps > 0 ? 'Model hamulca: cel ' + fmtF(cfg.tgt) + ' na belce ≈ pozycja ' + cfg.ps + ' imp.' +
-      (pct(cfg.ps, cfg) !== null ? ' (' + Math.round(pct(cfg.ps, cfg)) + '%)' : '') + (cfg.fl > 0 ? ' · granica luzowania ' + cfg.fl + ' imp.' : '') :
+      (posPct(cfg.ps, cfg) !== null ? ' (' + Math.round(posPct(cfg.ps, cfg)) + '%)' : '') + (cfg.fl > 0 ? ' · granica luzowania ' + cfg.fl + ' imp.' : '') :
       (cfg.mdl === 0 ? 'Model hamulca wyłączony (MDL 0).' : '');
 
     // dolny pasek
@@ -803,7 +803,7 @@ function renderCfg() {
   $('dmState').className = dm.length >= 2 && !c.dmok ? 'bad' : '';
   const dc = Array.isArray(c.dmc) && c.dmc.length === dm.length ? c.dmc : null;   // 1.19H: kolumna po korekcie
   $('dmTable').innerHTML = dm.length ? '<tr><th>Położenie</th><th>Siła ruszenia szpuli</th>' + (dc ? '<th>Po korekcie</th>' : '') + '</tr>' +
-    dm.map((p, i) => `<tr><td>${p[0]} imp.${pct(p[0], c) !== null && c.p100 > 0 ? ' (' + Math.round(pct(p[0], c)) + '%)' : ''}</td><td>${fmtF(p[1])}</td>` +
+    dm.map((p, i) => `<tr><td>${p[0]} imp.${posPct(p[0], c) !== null && c.p100 > 0 ? ' (' + Math.round(posPct(p[0], c)) + '%)' : ''}</td><td>${fmtF(p[1])}</td>` +
       (dc ? `<td>${Math.abs(dc[i] - p[1]) > 0.004 ? '<b>' + fmtF(dc[i]) + '</b>' : fmtF(dc[i])}</td>` : '') + '</tr>').join('') : '';
   for (const s of NUM_SETTINGS) {
     const inp = $('set-' + s.id);
