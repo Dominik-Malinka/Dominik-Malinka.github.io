@@ -221,7 +221,7 @@ footer {
   <span class="sp"></span><button id="btnPause">Pauza</button> <button id="btnCsv">CSV</button></div>
   <div class="panel">
   <canvas id="chart"></canvas>
-  <div class="legend"><span><i class="sw" style="--c: var(--c-force)"></i>siła na żyłce</span><span><i class="sw" style="--c: var(--c-target)"></i>cel (tryb automatyczny)</span><span><i class="sw dash" style="--c: var(--err)"></i>siła maksymalna</span><span><i class="sw dash" style="--c: var(--mute)"></i>szacowana siła hamowania</span><span><i class="sw box" style="--c: var(--c-mark)"></i>znacznik</span></div>
+  <div class="legend"><span><i class="sw" style="--c: var(--c-force)"></i>siła na żyłce</span><span id="legTgt"><i class="sw" style="--c: var(--c-target)"></i>cel (tryb automatyczny, alg. 0 i 1)</span><span><i class="sw dash" style="--c: var(--err)"></i>siła maksymalna</span><span><i class="sw dash" style="--c: var(--mute)"></i>szacowana siła hamowania</span><span><i class="sw box" style="--c: var(--c-mark)"></i>znacznik</span></div>
   </div>
   <div class="panel">
   <h3>Położenie pokrętła, imp.</h3>
@@ -465,6 +465,9 @@ const samples = [];        // { w, f, tgt, pos, duty, bat, mode, fh, mk }
 const MAX_SAMPLES = 72000; // 1 h przy 20 Hz
 const REG_TXT = { 0: '–', 1: 'Czuwa: żyłka luźna', 2: 'Trzyma: siła w granicach celu', 3: 'Luzuje hamulec: siła powyżej celu',
   4: 'Dokręca krokami do ustawienia z chwili włączenia trybu', 5: 'Przeciążenie: luzowanie awaryjne', 6: 'Dokręca krokami ponad ustawienie: siła poniżej progu' };
+// 1.20H: opisy stanów dla algorytmu nadążnego (bez wartości zadanej)
+const REG_TXT2 = { 0: '–', 1: 'Czuwa: żyłka luźna', 2: 'Trzyma: zapas siły poślizgu wystarczający', 3: 'Luzuje do punktu neutralnego (siła stała przez czas LTS)',
+  4: 'Dokręca krokami', 5: 'Przeciążenie: luzowanie do punktu neutralnego', 6: 'Dokręca krokami: zapas siły poślizgu za mały' };
 // fazy bazowania (w trybie 2 pole stanu regulatora niesie numer fazy)
 const HOME_TXT = { 1: 'luzowanie do lewego oporu (zero).', 2: 'postój.', 3: 'dokręcanie do prawego oporu (limit górny).', 4: 'powrót do ustawienia sprzed bazowania.' };
 let markOn = false;
@@ -731,7 +734,7 @@ function render() {
       ', hamulec jest dokręcany krokami do ' + fmtF(cfg.tgt - cfg.doff) + ', najpierw do ustawienia z chwili włączenia trybu' +
       ({ 0: '.', 1: ', a potem dalej (zgoda: zawsze).', 2: ', a dalej tylko wtedy, gdy szpula oddaje żyłkę.' }[cfg.zg] ?? '.'));
     const rs = $('regState');
-    rs.textContent = t.mode === 2 ? 'Bazowanie: ' + (HOME_TXT[t.reg] ?? '…') : REG_TXT[t.reg] ?? '–';
+    rs.textContent = t.mode === 2 ? 'Bazowanie: ' + (HOME_TXT[t.reg] ?? '…') : (cfg.alg === 2 ? REG_TXT2 : REG_TXT)[t.reg] ?? '–';
     $('modeErr').textContent = t.mode === 2 ? 'Trwa bazowanie – ' + (HOME_TXT[t.reg] ?? '…') + ' STOP przerywa.' : (t.flags & 128) ? 'Bateria krytycznie niska – napęd wyłączony.' : '';
 
     // szacowana siła hamowania z położenia pokrętła
@@ -806,6 +809,9 @@ function renderCfg() {
     const inp = $('set-' + s.id);
     if (inp && document.activeElement !== inp && typeof c[s.id] === 'number') inp.value = +c[s.id].toFixed(2);
   }
+  // 1.20H: algorytm 2 – bez wartości zadanej (ukrycie od razu po odczycie nastaw, nie dopiero po telemetrii)
+  document.querySelector('#autoPanel .tgt').hidden = c.alg === 2; $('tgtRange').hidden = c.alg === 2; $('legTgt').hidden = c.alg === 2;
+  $('algSwitch').querySelectorAll('button').forEach(b => b.setAttribute('aria-checked', String(+b.dataset.alg === c.alg)));
   const r = $('tgtRange');
   r.max = c.fmax; r.step = 0.05;
   if (!tgtDirty) { r.value = c.tgt; $('tgtOut').textContent = fmtF(c.tgt); }
