@@ -58,7 +58,7 @@ meter::-moz-meter-bar { background: var(--accent); border-radius: 6px; }
 
 /* przełączniki: wybrana opcja wypełniona kolorem akcentu */
 [aria-pressed=true], [aria-checked=true], .active { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 650; }
-#modeSwitch, #winSeg, #logSeg, #zgSeg { display: flex; flex-wrap: wrap; gap: 6px; }
+#modeSwitch, #winSeg, #logSeg { display: flex; flex-wrap: wrap; gap: 6px; }
 #modeSwitch button { flex: 1; min-height: 50px; font-size: 16px; }
 
 /* nagłówek i zakładki */
@@ -130,14 +130,6 @@ td, th { text-align: left; padding: 5px 8px 5px 0; border-bottom: 1px solid var(
 #numSettings small { margin-bottom: 4px; }
 .kv { font-size: 15px; line-height: 1.7; }
 
-/* badania (1.14H) */
-#tab-res .panel p small, #tab-res .note { display: block; font-size: 13px; line-height: 1.4; }
-#tab-res input[type=text] { font: inherit; font-size: 16px; width: 100%; max-width: 320px; min-height: 42px; padding: 0 10px; margin: 3px 0;
-  color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
-.scroll { overflow-x: auto; }
-.scroll table { font-size: 13px; white-space: nowrap; }
-.good { color: var(--ok); }
-
 /* okno eksportu na iPhonie (1.14H.1) */
 #expBox { position: fixed; inset: 0; z-index: 50; background: rgba(0, 0, 0, .45); overflow: auto; padding: calc(16px + env(safe-area-inset-top)) 12px 16px; }
 #expBox .panel { max-width: 560px; margin: 0 auto; }
@@ -177,7 +169,7 @@ footer {
   <div class="bar"><span class="dot" id="dot">●</span> <b id="stTitle">Rozłączono</b> <small id="stSub">Hamulec kołowrotka</small>
     <span class="sp"></span><span id="clkTime"></span> <small id="clkDate"></small> <button id="btnDisconnect" hidden>Rozłącz</button></div>
   <nav>
-    <button aria-selected="true" data-tab="ctl">Sterowanie</button><button aria-selected="false" data-tab="chart">Wykres</button><button aria-selected="false" data-tab="log">Logi <span class="bad" id="logBadge" hidden>0</span></button><button aria-selected="false" data-tab="set">Ustawienia</button><button aria-selected="false" data-tab="res">Badania</button>
+    <button aria-selected="true" data-tab="ctl">Sterowanie</button><button aria-selected="false" data-tab="chart">Wykres</button><button aria-selected="false" data-tab="log">Logi <span class="bad" id="logBadge" hidden>0</span></button><button aria-selected="false" data-tab="set">Ustawienia</button>
   </nav>
 </header>
 
@@ -257,10 +249,10 @@ footer {
   <div class="panel">
   <h2>Pomiar siły</h2>
   <p class="kv">Odczyt surowy HX711: <b id="kvRaw">–</b><br>Próbki na sekundę: <b id="kvSps">–</b><br>Współczynnik kalibracji: <b id="kvScale">–</b><br>Offset (zero): <b id="kvOff">–</b></p>
-  <p>1. Taruj przy luźnej żyłce: <button data-cmd="TARE" data-reload="900">Taruj</button></p>
-  <p>2. Zawieś ciężarek o znanej masie na żyłce (kg, uśrednianie ok. 0,5 s):<br>
+  <p>1. Taruj przy luźnej żyłce: <button id="btnTare">Taruj</button></p>
+  <p>2. Zawieś ciężarek o znanej masie na żyłce (kg; urządzenie uśrednia 40 próbek, przy 10 próbkach/s ok. 4 s – w tym czasie nie ruszaj żyłki):<br>
     <input id="calMass" type="number" inputmode="decimal" step="0.001" min="0.01" max="50" value="0.050"> <button id="btnCal">Kalibruj</button></p>
-  <p class="bad" id="calErr"></p>
+  <p class="bad" id="calErr"></p><p class="wait" id="calWait"></p>
   </div>
   <div class="panel">
   <h2>Położenie pokrętła</h2>
@@ -271,13 +263,6 @@ footer {
   <p><button data-cmd="HOME2" data-reload="400" data-confirm="Bazowanie automatyczne: silnik odkręci pokrętło do oporu (zero), dokręci do oporu (limit górny), a potem wróci do obecnego ustawienia hamulca. Żyłka powinna być luźna. Kontynuować?">Bazowanie automatyczne</button>
   <button data-cmd="HOME" data-reload="400" data-confirm="Bazowanie odkręci hamulec aż do oporu i ustawi tam zero. Limit górny się nie zmieni. Kontynuować?">Tylko zero (w lewo)</button></p>
   <p class="note">Zero to pełny luz, maksimum to najmocniejsze bezpieczne dokręcenie. Bazowanie automatyczne ustawia zero przy lewym oporze, a limit górny 5% zakresu przed prawym oporem, i wraca do ustawienia sprzed bazowania. Opór to miejsce, w którym silnik staje. STOP przerywa bazowanie.</p>
-  </div>
-  <div class="panel">
-  <h2>Tryb automatyczny</h2>
-  <p>Powyżej celu hamulec luzuje regulator PI. Poniżej progu rozpoczęcia dokręcania (cel − próg) hamulec jest dokręcany krokami z przerwą, aż siła dojdzie do progu końca (cel − próg końca). Pomiędzy nastawa się nie zmienia. Dokręcanie do położenia z chwili włączenia trybu jest zawsze dozwolone.</p>
-  <p>Dokręcanie ponad to położenie:</p>
-  <div id="zgSeg"><button aria-pressed="false" data-zg="0">Nigdy</button> <button aria-pressed="false" data-zg="1">Zawsze (próby)</button> <button aria-pressed="false" data-zg="2">Gdy szpula oddaje żyłkę</button></div>
-  <p><small>„Gdy szpula oddaje żyłkę”: program uznaje, że szpula się ślizga, gdy siła na żyłce jest bliska szacowanej sile hamowania z charakterystyki. Limitem dokręcania jest położenie, w którym szacowana siła hamowania równa się celowi (bez charakterystyki: limit górny pozycji). „Zawsze” – tylko w próbach, w których żyłka jest odciągana ze szpuli.</small></p>
   </div>
   <div class="panel">
   <h2>Charakterystyka hamulca</h2>
@@ -297,42 +282,6 @@ footer {
   <h2>Kierunki obrotu</h2>
   <button data-cmd="MINV" data-reload="400">Odwróć kierunek silnika</button> <button data-cmd="EINV" data-reload="400">Odwróć enkoder</button>
   <p class="note">Przy „Dokręć” pozycja powinna rosnąć. Jeśli silnik kręci w złą stronę, odwróć silnik; jeśli pozycja maleje, odwróć enkoder.</p>
-  </div>
-</section>
-
-<section id="tab-res" hidden>
-  <div class="panel">
-  <h2>Pomiar i przeciążenie</h2>
-  <p class="kv">Próbki HX711 na sekundę: <b id="rSps">–</b><br>
-    Ostatnie przeciążenie (od przekroczenia siły maks. do spadku poniżej 0,9 siły maks.): <b id="rOvl">–</b><br>
-    Siła / szacowana siła hamowania: <b id="rSlip">–</b><br>
-    Warunek poślizgu F ≥ SLK · siła hamowania: <b id="rSlipC">–</b></p>
-  <p class="note">Czas przeciążenia liczony z telemetrii (co 50 ms). Dokładny czas wykrycia t_det i czas przeciążenia t_prz zapisuje strumień USB (STREAM 2).</p>
-  </div>
-  <div class="panel">
-  <h2>Próba skokowa wartości zadanej</h2>
-  <p class="note">Tryb automatyczny, zgoda na dokręcanie „Zawsze (próby)”, żyłka odciągana ze szpuli ze stałą prędkością. Skok w górę sprawdza dokręcanie, skok w dół regulator PI. Po skoku aplikacja czeka 20 s (okno T) i liczy wskaźniki.</p>
-  <p><label for="stepR1">Nowa wartość zadana r1, N</label><br>
-    <input id="stepR1" type="number" inputmode="decimal" step="0.05" min="0.05"> <button id="btnStep">Skok TGT</button></p>
-  <p><label for="stepVar">Opis wariantu nastaw (trafia do pliku wyników)</label><br><input id="stepVar" type="text" placeholder="np. Kp 40, Ki 20"></p>
-  <p><label for="stepDmin">d_min, N</label> <input id="stepDmin" type="number" inputmode="decimal" step="0.01" min="0" value="0.5">
-    <label for="stepVmax">v_max, imp./s</label> <input id="stepVmax" type="number" inputmode="decimal" step="1" min="0" placeholder="opcjonalnie"></p>
-  <p class="note">Pasmo ustalenia B = [r1 − próg rozpoczęcia dokręcania; r1 + d], d = max(d_min; 0,05·r1). v_max (prędkość silnika bez obciążenia) służy do policzenia t_min = S / v_max.</p>
-  <p id="stepState" class="sub">–</p>
-  <div class="scroll"><table id="stepTable"></table></div>
-  </div>
-  <div class="panel">
-  <h2>Komunikacja</h2>
-  <p class="kv">Ramki telemetrii: <b id="rTelN">–</b> · utracone η: <b id="rEta">–</b><br>
-    Przerwy dłuższe niż 100 ms: <b id="rGap2">–</b> · dłuższe niż 600 ms: <b id="rGap6">–</b><br>
-    Rozłączenia zapisane w urządzeniu (I3): <b id="rDisc">–</b> · zerwania w aplikacji (A201): <b id="rDrop">–</b><br>
-    Czas obiegu RTT: <b id="rRtt">–</b></p>
-  <button id="btnPing">PING × 20</button> <button id="btnResStats">Zeruj statystyki</button>
-  <p class="note">η = 1 − N / (T / 50 ms) liczone z czasu urządzenia od zerowania statystyk. Opóźnienie Bluetooth τ ≈ RTT / 2.</p>
-  </div>
-  <div class="panel">
-  <button id="btnResCsv">Zapisz wyniki (CSV)</button> <button id="btnResClear">Wyczyść wyniki</button>
-  <p class="note">Wskaźniki w aplikacji są liczone z telemetrii co 50 ms. Do pracy wskaźniki liczy się z zapisu USB co 12,5 ms (narzedzia/analiza_badan.py). Przycisk CSV na zakładce Wykres zapisuje sesję, dziennik, nastawy i wyniki z jednym znacznikiem czasu w nazwach plików.</p>
   </div>
 </section>
 
@@ -405,8 +354,8 @@ function toast(msg, kind = '') {
   setTimeout(() => t.remove(), kind === 'e' ? 6000 : 3500);
 }
 // wersja strony (widoczna pod przyciskiem „Połącz”), pozwala sprawdzić, czy telefon nie trzyma starej kopii
-const APP_VER = '1.15H';
-const FW_REQ = '1.8H';   // wersja programu mikrokontrolera, z którą współpracuje ta strona
+const APP_VER = '1.18H';
+const FW_REQ = '1.9H';   // wersja programu mikrokontrolera, z którą współpracuje ta strona
 $('appVer').textContent = 'Wersja strony ' + APP_VER;
 // błędy skryptu pokazywane na ekranie zamiast cichego zatrzymania
 window.addEventListener('error', e => toast('Błąd strony: ' + e.message, 'e'));
@@ -426,7 +375,8 @@ tickClock(); setInterval(tickClock, 1000);
 //  Kody zdarzeń (zgodne z firmware)
 // ====================================================================
 const RESET = { 0: 'nieznana', 1: 'włączenie zasilania', 2: 'przycisk/pin EN', 3: 'restart programowy', 4: 'błąd programu',
-  5: 'watchdog przerwań', 6: 'watchdog zadań', 7: 'watchdog', 8: 'wybudzenie z uśpienia', 9: 'spadek napięcia (brownout)', 10: 'SDIO' };
+  5: 'watchdog przerwań', 6: 'watchdog zadań', 7: 'watchdog', 8: 'wybudzenie z uśpienia', 9: 'spadek napięcia (brownout)', 10: 'SDIO', 11: 'reset przez USB (wgranie programu)', 12: 'reset przez JTAG',
+  13: 'błąd eFuse', 14: 'zakłócenie zasilania', 15: 'zablokowanie procesora' };
 const WHY_MAN = { 0: 'na żądanie', 1: 'zatrzymanie silnika lub błąd', 2: 'krytycznie niski stan baterii', 3: 'utrata pomiaru siły' };
 const V = v => (v / 1000).toFixed(2).replace('.', ',') + ' V';
 const WHY_DPT = { 1: 'włącz tryb ręczny', 2: 'ustal zero pokrętła', 3: 'skalibruj czujnik siły',
@@ -508,7 +458,7 @@ const st = {
 };
 const samples = [];        // { w, f, tgt, pos, duty, bat, mode, fh, mk }
 const MAX_SAMPLES = 72000; // 1 h przy 20 Hz
-const REG_TXT = { 0: '–', 1: 'Czuwa: żyłka luźna', 2: 'Trzyma: siła w granicach celu', 3: 'Luzuje hamulec (PI): siła powyżej celu',
+const REG_TXT = { 0: '–', 1: 'Czuwa: żyłka luźna', 2: 'Trzyma: siła w granicach celu', 3: 'Luzuje hamulec: siła powyżej celu',
   4: 'Dokręca krokami do ustawienia z chwili włączenia trybu', 5: 'Przeciążenie: luzowanie awaryjne', 6: 'Dokręca krokami ponad ustawienie: siła poniżej progu' };
 // fazy bazowania (w trybie 2 pole stanu regulatora niesie numer fazy)
 const HOME_TXT = { 1: 'luzowanie do lewego oporu (zero).', 2: 'postój.', 3: 'dokręcanie do prawego oporu (limit górny).', 4: 'powrót do ustawienia sprzed bazowania.' };
@@ -557,19 +507,16 @@ function onTel(t) {
   if (cfg.thr !== undefined && t.f > cfg.thr) st.holdS += dtS;
   const dh = (t.flags & 64) ? dragAt(t.pos) : null;
   samples.push({ w: now, td: t.t, f: t.f, tgt: t.mode === 1 ? cfg.tgt : null, pos: t.pos, duty: t.duty, bat: t.bat, mode: t.mode, reg: t.reg,
-    fh: dh ? dh.f : null, mk: markOn, flags: t.flags, err: t.err, raw: t.raw, step: 0 });
+    fh: dh ? dh.f : null, mk: markOn, flags: t.flags, err: t.err, raw: t.raw });
   if (samples.length > MAX_SAMPLES) samples.splice(0, samples.length - MAX_SAMPLES);
   alarmCheck(t);
-  resOnTel(t);
   scheduleRender();
 }
 function onDevLog(e) {
   const w = st.lastTelAt ? st.devOffset + e.t : Date.now();
   if (seenSeq.has(e.seq)) return;
   seenSeq.add(e.seq);
-  if (e.code === 8) { pingReply(e.val); return; }   // 1.14H: echo PING – tylko do pomiaru RTT, bez wpisu w dzienniku
-  if (e.code === 3) resI3(e);
-  if (e.code === 9) stepEvent(e);
+  if (e.code === 8) return;   // echo PING – bez wpisu w dzienniku
   addLog(e.code, e.val, w, Date.now() - w > 8000);
 }
 let seenSeq = new Set();
@@ -644,7 +591,7 @@ async function bleConnect() {
 }
 function onBleDisconnected() {
   if (ble.manual) { setLink('off'); addLog(207); return; }
-  addLog(201); res.appDrops++;
+  addLog(201);
   reconnect();
 }
 async function reconnect() {
@@ -701,11 +648,10 @@ document.querySelectorAll('nav button').forEach(b => b.addEventListener('click',
 function showTab(name) {
   currentTab = name;
   document.querySelectorAll('nav button').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === name));
-  for (const t of ['ctl', 'chart', 'log', 'set', 'res']) $('tab-' + t).hidden = t !== name;
+  for (const t of ['ctl', 'chart', 'log', 'set']) $('tab-' + t).hidden = t !== name;
   if (name === 'log') { unseenErr = 0; renderBadge(); renderLogs(); }
   if (name === 'chart') drawChart();
   if (name === 'set') renderCfg();
-  if (name === 'res') renderRes();
 }
 
 function setLink(s) {
@@ -747,7 +693,9 @@ function render() {
     ms.querySelectorAll('button').forEach(b => { b.setAttribute('aria-checked', b.dataset.mode === mode); b.disabled = t.mode === 2; });
     $('manPanel').hidden = mode !== 'man'; $('autoPanel').hidden = mode !== 'auto';
     $('autoHelp').textContent = cfg.don === undefined ? 'Siła zadana.' :
-      'Siła zadana. Powyżej celu hamulec luzuje regulator PI. Gdy siła spadnie do ' + fmtF(cfg.tgt - cfg.don) +
+      (cfg.alg === 1 ? 'Siła zadana. Gdy siła wzrośnie do ' + fmtF(cfg.tgt + cfg.don) + ', hamulec jest luzowany krokami do ' + fmtF(cfg.tgt + cfg.doff) +
+        (cfg.fl > 0 ? ' (najwyżej do granicy luzowania)' : '') + '. Gdy siła spadnie do ' + fmtF(cfg.tgt - cfg.don) :
+      'Siła zadana. Powyżej celu hamulec jest luzowany' + ({ 0: ' regulatorem PI' }[cfg.alg] ?? '') + '. Gdy siła spadnie do ' + fmtF(cfg.tgt - cfg.don)) +
       ', hamulec jest dokręcany krokami do ' + fmtF(cfg.tgt - cfg.doff) + ', najpierw do ustawienia z chwili włączenia trybu' +
       ({ 0: '.', 1: ', a potem dalej (zgoda: zawsze).', 2: ', a dalej tylko wtedy, gdy szpula oddaje żyłkę.' }[cfg.zg] ?? '.');
     const rs = $('regState');
@@ -811,7 +759,6 @@ function renderCfg() {
   $('kvOff').textContent = c.off;
   $('kvPmax').textContent = c.pmax > 0 ? c.pmax + ' imp.' : 'nie ustawiono';
   $('kvZk').textContent = c.zk ? 'tak' : 'nie';
-  document.querySelectorAll('#zgSeg button').forEach(b => b.setAttribute('aria-pressed', +b.dataset.zg === c.zg));
   const dm = Array.isArray(c.dm) ? c.dm : [];
   $('dmState').textContent = dm.length === 0 ? 'brak punktów' : dm.length === 1 ? '1 punkt – potrzebne co najmniej 2' :
     c.dmok ? dm.length + ' pkt, poprawna' : dm.length + ' pkt, niepoprawna (siła musi rosnąć z położeniem)';
@@ -892,12 +839,13 @@ $('btnPeakReset').addEventListener('click', () => { st.peak = 0; st.holdS = 0; s
 const NUM_SETTINGS = [
   { id: 'fmax', cmd: 'FMAX', label: 'Siła maksymalna', help: 'W trybie automatycznym powyżej niej hamulec jest luzowany; w ręcznym tylko alarm', force: true, min: 0.2, max: 300 },
   { id: 'thr', cmd: 'THR', label: 'Próg napiętej żyłki', help: 'Poniżej progu regulator nie działa', force: true, min: 0, max: 50 },
-  { id: 'kp', cmd: 'KP', label: 'Wzmocnienie Kp', help: 'Część proporcjonalna regulatora', unit: '%/N', min: 0, max: 500 },
-  { id: 'ki', cmd: 'KI', label: 'Wzmocnienie Ki', help: 'Część całkująca regulatora', unit: '%/(N·s)', min: 0, max: 500 },
+  { id: 'alg', cmd: 'ALG', label: 'Algorytm trybu automatycznego', help: '1 – dwustronny progowo-przyrostowy (luzowanie i dokręcanie krokami), 0 – luzowanie regulatorem PI', unit: '0 lub 1', min: 0, max: 1, int: true },
+  { id: 'kp', cmd: 'KP', label: 'Wzmocnienie Kp', help: 'Część proporcjonalna regulatora PI (tylko algorytm 0)', unit: '%/N', min: 0, max: 500 },
+  { id: 'ki', cmd: 'KI', label: 'Wzmocnienie Ki', help: 'Część całkująca regulatora PI (tylko algorytm 0)', unit: '%/(N·s)', min: 0, max: 500 },
   { id: 'maxd', cmd: 'MAXD', label: 'Maks. wypełnienie PWM', help: 'Ogranicza prędkość i moment silnika', unit: '%', min: 20, max: 100 },
-  { id: 'don', cmd: 'DON', label: 'Próg rozpoczęcia dokręcania', help: 'Dokręcanie zaczyna się, gdy siła spadnie o tyle poniżej celu', force: true, min: 0.02, max: 50 },
-  { id: 'doff', cmd: 'DOFF', label: 'Próg końca dokręcania', help: 'Seria kroków kończy się, gdy siła wróci do celu minus ta wartość; mniejszy niż próg rozpoczęcia', force: true, min: 0, max: 50 },
-  { id: 'step', cmd: 'STEP', label: 'Krok pokrętła', help: 'Zmiana położenia w jednym kroku dokręcania', unit: 'imp.', min: 10, max: 20000 },
+  { id: 'don', cmd: 'DON', label: 'Próg rozpoczęcia kroków', help: 'Dokręcanie zaczyna się, gdy siła spadnie o tyle poniżej celu, a luzowanie (algorytm 1), gdy wzrośnie o tyle powyżej', force: true, min: 0.02, max: 50 },
+  { id: 'doff', cmd: 'DOFF', label: 'Próg końca kroków', help: 'Seria kroków kończy się, gdy siła wróci do tej odległości od celu; mniejszy niż próg rozpoczęcia', force: true, min: 0, max: 50 },
+  { id: 'step', cmd: 'STEP', label: 'Krok pokrętła', help: 'Zmiana położenia w jednym kroku (podstawa, gdy brak charakterystyki)', unit: 'imp.', min: 10, max: 20000 },
   { id: 'pause', cmd: 'PAUSE', label: 'Przerwa po kroku', help: 'Czas od zatrzymania silnika do kolejnego kroku', unit: 'ms', min: 0, max: 5000 },
   { id: 'slk', cmd: 'SLK', label: 'Próg poślizgu', help: 'Szpula oddaje żyłkę, gdy siła ≥ ta część szacowanej siły hamowania', unit: '× siła hamowania', min: 0.5, max: 1.2 },
 ];
@@ -909,6 +857,7 @@ $('numSettings').addEventListener('click', e => {
   const s = NUM_SETTINGS.find(x => x.id === id);
   let v = $('set-' + id).valueAsNumber;
   if (isNaN(v)) { $('setErr').textContent = 'Wpisz liczbę w polu „' + s.label + '”.'; return; }
+  if (s.int && v !== Math.round(v)) { $('setErr').textContent = s.label + ': wpisz ' + s.unit + '.'; return; }
   if (v < s.min || v > s.max) { $('setErr').textContent = s.label + ': dozwolony zakres ' + s.min + '–' + s.max + (s.force ? ' N' : ''); return; }
   const c = st.cfg || {};
   if ((id === 'don' && c.doff !== undefined && v <= c.doff) || (id === 'doff' && c.don !== undefined && v >= c.don)) {
@@ -925,13 +874,30 @@ document.querySelectorAll('[data-cmd]').forEach(b => b.addEventListener('click',
 $('btnCal').addEventListener('click', () => {
   const m = $('calMass').valueAsNumber;
   if (isNaN(m) || m < 0.01 || m > 50) { $('calErr').textContent = 'Podaj masę od 0,01 do 50 kg.'; return; }
-  $('calErr').textContent = ''; sendAndReload('CAL ' + m.toFixed(3), 900);
+  $('calErr').textContent = '';
+  const before = st.cfg ? st.cfg.scale : undefined;
+  averageThen('CAL ' + m.toFixed(3), 'Kalibracja', () => {
+    if (st.cfg && before !== undefined && st.cfg.scale === before)
+      $('calErr').textContent = 'Kalibracja odrzucona: odczyt zmienił się za mało. Sprawdź, czy ciężarek wisi swobodnie na żyłce, i powtórz.';
+  });
 });
+$('btnTare').addEventListener('click', () => averageThen('TARE', 'Tarowanie'));
+// TARE i CAL: urządzenie uśrednia AVG_N próbek – konfigurację odczytuje się dopiero po tym czasie
+const AVG_N = 40;
+function averageMs() { const sps = st.cfg && st.cfg.sps > 0 ? st.cfg.sps : 10; return Math.round(AVG_N / sps * 1000) + 600; }
+async function averageThen(cmd, name, done) {
+  const ms = averageMs();
+  if (!(await send(cmd))) return;
+  ['btnTare', 'btnCal'].forEach(id => $(id).disabled = true);
+  $('calWait').textContent = name + ': uśrednianie ' + AVG_N + ' próbek, ok. ' + nf(ms / 1000, 1) + ' s – nie ruszaj żyłki…';
+  setTimeout(async () => {
+    await readCfg();
+    ['btnTare', 'btnCal'].forEach(id => $(id).disabled = false);
+    $('calWait').textContent = '';
+    if (done) done();
+  }, ms);
+}
 $('btnClrErr').addEventListener('click', () => send('CLR'));
-document.querySelectorAll('#zgSeg button').forEach(b => b.addEventListener('click', () => {
-  if (b.dataset.zg === '1' && !confirm('„Zawsze” dokręca hamulec także wtedy, gdy szpula stoi. Używaj tylko w próbach, w których żyłka jest odciągana ze szpuli. Włączyć?')) return;
-  sendAndReload('ZG ' + b.dataset.zg);
-}));
 // znacznik do testów: przytrzymany przycisk = szpula się kręci
 function setMark(on) {
   if (markOn === on) return;
@@ -989,19 +955,18 @@ $('btnCsv').addEventListener('click', () => {
   // 1.12H: dodane kolumny czas_urzadzenia_ms (zegar mikrokontrolera, zgodny ze strumieniem USB) i stan_regulatora
   // 1.14H: na końcu kolumny z ramki Tel (flagi, kod błędu, odczyt HX711, kod stanu regulatora) i numer próby skokowej;
   //        razem z sesją zapisywany jest dziennik, nastawy i wyniki badań z tym samym znacznikiem czasu w nazwie
-  const rows = ['czas;t_s;czas_urzadzenia_ms;sila_N;cel_N;pozycja_imp;pwm_proc;stan_regulatora;bateria_V;tryb;sila_hamowania_N;znacznik;flagi;kod_bledu;odczyt_raw;stan_reg_kod;proba_skokowa'];
+  const rows = ['czas;t_s;czas_urzadzenia_ms;sila_N;cel_N;pozycja_imp;pwm_proc;stan_regulatora;bateria_V;tryb;sila_hamowania_N;znacznik;flagi;kod_bledu;odczyt_raw;stan_reg_kod'];
   const w0 = samples[0].w;
   for (const s of samples) rows.push([new Date(s.w).toISOString(), ((s.w - w0) / 1000).toFixed(2).replace('.', ','), s.td ?? '', s.f.toFixed(2).replace('.', ','),
     s.tgt == null ? '' : s.tgt.toFixed(2).replace('.', ','), s.pos, s.duty, regCsv(s), s.bat.toFixed(3).replace('.', ','), ['reczny', 'auto', 'bazowanie'][s.mode] ?? s.mode,
-    s.fh == null ? '' : s.fh.toFixed(2).replace('.', ','), s.mk ? 1 : 0, s.flags ?? '', s.err ?? '', s.raw ?? '', s.reg ?? '', s.step || ''].join(';'));
+    s.fh == null ? '' : s.fh.toFixed(2).replace('.', ','), s.mk ? 1 : 0, s.flags ?? '', s.err ?? '', s.raw ?? '', s.reg ?? ''].join(';'));
   const ts = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
   const files = [['hamulec_sesja_' + ts + '.csv', rows.join('\n')], ['hamulec_logi_' + ts + '.csv', logsCsv()]];
   if (st.cfg) files.push(['hamulec_nastawy_' + ts + '.csv', cfgCsv()]);
-  if (res.steps.length) files.push(['hamulec_wyniki_' + ts + '.csv', resCsv()]);
   files.forEach(([n, t], i) => setTimeout(() => download(n, '﻿' + t), i * 600));   // kolejno: przeglądarka nie gubi plików
 });
 // stan regulatora w CSV (w bazowaniu: numer fazy)
-const REG_CSV = { 0: '', 1: 'czuwa', 2: 'trzyma', 3: 'luzuje_PI', 4: 'dokreca_do_nastawy', 5: 'przeciazenie', 6: 'dokreca_ponad_nastawe' };
+const REG_CSV = { 0: '', 1: 'czuwa', 2: 'trzyma', 3: 'luzuje', 4: 'dokreca_do_nastawy', 5: 'przeciazenie', 6: 'dokreca_ponad_nastawe' };
 function regCsv(s) { if (s.reg == null) return ''; return s.mode === 2 ? 'bazowanie_faza_' + s.reg : (REG_CSV[s.reg] ?? s.reg); }
 function drawChartThrottled() { const n = performance.now(); if (n - lastDraw > 90) { lastDraw = n; drawChart(); } }
 function niceStep(range, n) { const raw = range / n, p = Math.pow(10, Math.floor(Math.log10(raw))), m = raw / p; return (m < 1.5 ? 1 : m < 3 ? 2 : m < 7 ? 5 : 10) * p; }
@@ -1154,218 +1119,11 @@ function drawStrip(cv, o) {
 }
 window.addEventListener('resize', () => drawChart());
 
-// ====================================================================
-//  Badania (1.14H): wskaźniki z podrozdziału 7.1 liczone z telemetrii (co 50 ms)
-// ====================================================================
-const T_TEL = 50;          // ms, okres telemetrii (tab. 5.1)
-const STEP_T = 20;         // s, okno analizy próby skokowej T (7.1.3)
-const res = {
-  n: 0, td0: null, tdLast: null, gap2: 0, gap6: 0,         // ciągłość zapisu (wzór 7.9)
-  i3: 0, i3Seen: new Set(), appDrops: 0,                     // rozłączenia: zdarzenia I3 urządzenia, A201 aplikacji
-  ovlOn: false, ovlT0: 0, lastOvl: null,                     // przeciążenie z flagi b4 ramki Tel
-  rtt: [], pingN: Math.floor(Math.random() * 1e5) * 100, pingSent: new Map(), pingTimer: null,
-  pend: null, act: null, steps: [], stepNo: 0,               // próba skokowa: wysłana, trwa, wyniki
-};
-const nfx = (v, d) => v == null || !isFinite(v) ? '–' : nf(v, d);
-const csvNum = (v, d) => v == null || !isFinite(v) ? '' : v.toFixed(d).replace('.', ',');
-
-function resResetCont() { res.n = 0; res.td0 = null; res.tdLast = null; res.gap2 = 0; res.gap6 = 0; }
-function resOnTel(t) {
-  if (res.tdLast != null) {
-    const d = t.t - res.tdLast;
-    if (d < 0) resResetCont();                               // urządzenie uruchomione ponownie
-    else { if (d > 2 * T_TEL) res.gap2++; if (d > 600) res.gap6++; }
-  }
-  if (res.td0 == null) res.td0 = t.t;
-  res.tdLast = t.t; res.n++;
-  const ov = !!(t.flags & 16);                               // od F > Fmax do F < 0,9 Fmax (4.6.2, 5.4.1)
-  if (ov && !res.ovlOn) { res.ovlOn = true; res.ovlT0 = t.t; }
-  else if (!ov && res.ovlOn) { res.ovlOn = false; res.lastOvl = { dur: t.t - res.ovlT0, w: Date.now() }; }
-  if (res.act && t.t >= res.act.t0 + STEP_T * 1000) stepFinish();
-  if (res.pend && Date.now() - res.pend.sent > 5000) {
-    res.pend = null; $('stepState').textContent = 'Brak potwierdzenia skoku (zdarzenie I9) – sprawdź, czy na płytce jest program ' + FW_REQ + '.';
-  }
-  if (currentTab === 'res') renderResThrottled();
-}
-function resEta() {                                          // η = 1 − N / (T / T_tel), wzór 7.9
-  if (res.td0 == null || res.tdLast <= res.td0) return null;
-  return 1 - res.n / ((res.tdLast - res.td0) / T_TEL);
-}
-function resI3(e) { const k = e.t + ':' + e.seq; if (!res.i3Seen.has(k)) { res.i3Seen.add(k); res.i3++; } }
-
-// ---- PING: czas obiegu komendy i odpowiedzi (7.1.4) ----
-function pingStart() {
-  if (st.link !== 'on') { toast('Połącz z urządzeniem.'); return; }
-  if (res.pingTimer) return;
-  let k = 0;
-  res.pingTimer = setInterval(() => {
-    if (k++ >= 20 || st.link !== 'on') { clearInterval(res.pingTimer); res.pingTimer = null; renderRes(); return; }
-    const n = ++res.pingN; res.pingSent.set(n, performance.now());
-    send('PING ' + n);
-  }, 300);
-}
-function pingReply(n) {
-  const t0 = res.pingSent.get(n); if (t0 == null) return;
-  res.pingSent.delete(n); res.rtt.push(performance.now() - t0);
-  renderRes();
-}
-
-// ---- próba skokowa (7.1.3) ----
-function stepEvent(e) {
-  if (!res.pend || e.val !== Math.round(res.pend.r1 * 100)) return;
-  res.act = Object.assign({}, res.pend, { t0: e.t, no: ++res.stepNo, cfg: Object.assign({}, st.cfg || {}) });
-  res.pend = null;
-  $('stepState').textContent = 'Próba ' + res.act.no + ': skok ' + fmtF(res.act.r0) + ' → ' + fmtF(res.act.r1) + ' o ' + fmtTime(Date.now()) + ', wynik po 20 s.';
-}
-function stepAnalyze(a) {
-  const T = STEP_T, c = a.cfg, r0 = a.r0, r1 = a.r1, dr = r1 - r0, tEnd = a.t0 + T * 1000;
-  const idx = [];
-  for (let i = 0; i < samples.length; i++) { const td = samples[i].td; if (td != null && td >= a.t0 && td <= tEnd) idx.push(i); }
-  const R = { no: a.no, wariant: a.var, r0, r1, kier: dr > 0 ? 'gora' : 'dol', zg: c.zg, kp: c.kp, ki: c.ki, don: c.don, doff: c.doff,
-    step: c.step, pause: c.pause, maxd: c.maxd, fmax: c.fmax, dmin: a.dmin, vmax: a.vmax, n: idx.length };
-  if (!idx.length) { R.ok = false; R.pelne = false; return R; }
-  const t = i => samples[i].td / 1000, F = i => samples[i].f, t0 = a.t0 / 1000;
-  const dt = new Map(idx.map(i => [i, t(i) - (i > 0 && samples[i - 1].td != null ? Math.max(t(i - 1), t0) : t0)]));
-  const e = i => r1 - F(i);                                  // e = r1 − F (7.1)
-  let iae = 0, ise = 0, itae = 0, eu = 0, nst = 0, S = 0, fmaxw = -Infinity, fmin = Infinity, gapMax = 0;
-  for (const i of idx) {
-    const d = dt.get(i);
-    iae += Math.abs(e(i)) * d; ise += e(i) ** 2 * d; itae += (t(i) - t0) * Math.abs(e(i)) * d;   // wzór 7.8
-    eu += Math.abs(samples[i].duty) * d;
-    if (i > 0) {
-      const p = samples[i - 1];
-      if (samples[i].duty !== 0 && (p.duty === 0 || samples[i].duty * p.duty < 0)) nst++;
-      S += Math.abs(samples[i].pos - p.pos);
-      if (p.td != null) gapMax = Math.max(gapMax, samples[i].td - Math.max(p.td, a.t0));
-    }
-    fmaxw = Math.max(fmaxw, F(i)); fmin = Math.min(fmin, F(i));
-  }
-  // czas narastania 10–90% skoku
-  let tr = null;
-  const sg = dr > 0 ? 1 : -1, p10 = r0 + 0.1 * dr, p90 = r0 + 0.9 * dr;
-  const k10 = idx.findIndex(i => sg * (F(i) - p10) >= 0);
-  if (k10 >= 0) { const k90 = idx.findIndex((i, k) => k >= k10 && sg * (F(i) - p90) >= 0); if (k90 >= 0) tr = t(idx[k90]) - t(idx[k10]); }
-  // pasmo ustalenia B, wzór 7.6, i czas regulacji
-  const d = Math.max(a.dmin, 0.05 * r1), B = [r1 - c.don, r1 + d];
-  let ts = null;
-  const lastOut = idx.reduce((m, i, k) => (F(i) < B[0] || F(i) > B[1]) ? k : m, -1);
-  if (lastOut < 0) ts = 0; else if (lastOut < idx.length - 1) ts = t(idx[lastOut + 1]) - t0;
-  const kappa = dr !== 0 ? ((dr > 0 ? fmaxw : fmin) - r1) / dr * 100 : null;   // wzór 7.7
-  const last = idx.filter(i => t(i) >= t0 + T - 5);
-  const sd = last.reduce((s, i) => s + dt.get(i), 0);
-  const eust = sd > 0 ? last.reduce((s, i) => s + e(i) * dt.get(i), 0) / sd : null;
-  const pelne = t(idx[0]) - t0 <= 2 * T_TEL / 1000 && t(idx[idx.length - 1]) >= t0 + T - 2 * T_TEL / 1000 && gapMax <= 600;
-  const auto = idx.every(i => samples[i].mode === 1);
-  const w1 = fmaxw <= 0.9 * c.fmax, w2 = ts != null && ts < T, w3 = eust != null && eust >= -d && eust <= c.don;
-  const tmin = a.vmax > 0 ? S / a.vmax : null;
-  Object.assign(R, { d, B0: B[0], B1: B[1], tr, ts, kappa, eust, iae, ise, itae, eu, nst, S, fmaxw, tmin, trTmin: tr && tmin ? tr / tmin : null,
-    w1, w2, w3, pelne, auto, ok: w1 && w2 && w3 && pelne && auto });
-  return R;
-}
-function stepFinish() {
-  const a = res.act; res.act = null;
-  const r = stepAnalyze(a);
-  res.steps.push(r);
-  for (const s of samples) if (s.td != null && s.td >= a.t0 && s.td <= a.t0 + STEP_T * 1000) s.step = a.no;
-  $('stepState').textContent = 'Próba ' + a.no + ' zakończona: ' + (r.ok ? 'wariant dopuszczalny.' : 'warunki niespełnione albo okno niepełne.');
-  renderRes();
-}
-// wybór wariantu: najmniejsze IAE, przy różnicy do 10% mniejsze E_u (7.1.3), osobno dla skoków w górę i w dół
-function bestStep(kier) {
-  const ok = res.steps.filter(r => r.ok && r.kier === kier);
-  if (!ok.length) return null;
-  const min = Math.min(...ok.map(r => r.iae));
-  return ok.filter(r => r.iae <= 1.1 * min).sort((x, y) => x.eu - y.eu)[0];
-}
-const yn = v => v ? '✓' : '✗';
-function renderStepTable() {
-  const rows = res.steps.slice().reverse();
-  $('stepTable').innerHTML = rows.length ? '<tr><th>Nr</th><th>Wariant</th><th>r0 → r1, N</th><th>t_r, s</th><th>t_s, s</th><th>κ, %</th><th>e_ust, N</th>' +
-    '<th>IAE</th><th>ISE</th><th>ITAE</th><th>E_u, %·s</th><th>N_st</th><th>S, imp.</th><th>t_r/t_min</th><th>F ≤ 0,9 Fmax</th><th>t_s &lt; T</th><th>e_ust w B</th><th>okno</th></tr>' +
-    rows.map(r => `<tr><td>${r.no}</td><td>${(r.wariant || '').replace(/</g, '&lt;')}</td><td>${nfx(r.r0, 2)} → ${nfx(r.r1, 2)}</td><td>${nfx(r.tr, 2)}</td><td>${nfx(r.ts, 2)}</td>` +
-      `<td>${nfx(r.kappa, 1)}</td><td>${nfx(r.eust, 3)}</td><td>${nfx(r.iae, 3)}</td><td>${nfx(r.ise, 3)}</td><td>${nfx(r.itae, 3)}</td><td>${nfx(r.eu, 1)}</td>` +
-      `<td>${r.nst ?? '–'}</td><td>${r.S ?? '–'}</td><td>${nfx(r.trTmin, 2)}</td><td>${yn(r.w1)}</td><td>${yn(r.w2)}</td><td>${yn(r.w3)}</td>` +
-      `<td class="${r.pelne && r.auto ? 'good' : 'bad'}">${r.pelne ? (r.auto ? 'pełne' : 'nie cały czas auto') : 'niepełne'}</td></tr>`).join('') : '';
-  const b = ['gora', 'dol'].map(k => { const r = bestStep(k); return r ? (k === 'gora' ? 'w górę' : 'w dół') + ': próba ' + r.no + (r.wariant ? ' (' + r.wariant + ')' : '') : null; }).filter(Boolean);
-  if (b.length) $('stepTable').innerHTML += `<tr><td colspan="18">Najlepszy wariant (najmniejsze IAE, przy różnicy do 10% mniejsze E_u) – ${b.join('; ')}</td></tr>`;
-}
-let lastResDraw = 0;
-function renderResThrottled() { const n = performance.now(); if (n - lastResDraw > 400) { lastResDraw = n; renderRes(); } }
-function renderRes() {
-  if (currentTab !== 'res') return;
-  const c = st.cfg || {}, t = st.tel;
-  $('rSps').textContent = c.sps ?? '–';
-  $('rOvl').textContent = res.ovlOn ? 'trwa…' : res.lastOvl ? res.lastOvl.dur + ' ms (koniec ' + fmtTime(res.lastOvl.w) + ')' : 'brak';
-  let slip = '–', slipC = '–';
-  if (t && (t.flags & 2)) {
-    const dh = (t.flags & 64) ? dragAt(t.pos) : null;
-    if (dh && dh.f > 0) {
-      slip = fmtF(t.f) + ' / ' + fmtF(dh.f) + ' (' + nf(t.f / dh.f, 2) + ')';
-      if (c.slk != null) slipC = (t.f >= c.slk * dh.f ? 'spełniony – szpula oddaje żyłkę' : 'niespełniony') + ' (SLK ' + nf(c.slk, 2) + ')';
-    } else slip = fmtF(t.f) + ' / brak charakterystyki lub zera';
-  }
-  $('rSlip').textContent = slip; $('rSlipC').textContent = slipC;
-  const eta = resEta();
-  $('rTelN').textContent = res.n;
-  $('rEta').textContent = eta == null ? '–' : nf(eta * 100, 2) + '%';
-  $('rEta').className = eta != null && eta > 0.01 ? 'bad' : '';
-  $('rGap2').textContent = res.gap2; $('rGap6').textContent = res.gap6;
-  $('rDisc').textContent = res.i3; $('rDrop').textContent = res.appDrops;
-  if (res.rtt.length) {
-    const m = res.rtt.reduce((s, x) => s + x, 0) / res.rtt.length;
-    $('rRtt').textContent = 'średnio ' + Math.round(m) + ' ms (min. ' + Math.round(Math.min(...res.rtt)) + ', maks. ' + Math.round(Math.max(...res.rtt)) +
-      '), τ ≈ ' + Math.round(m / 2) + ' ms, odpowiedzi ' + res.rtt.length + (res.pingTimer ? '…' : '');
-  } else $('rRtt').textContent = res.pingTimer ? 'pomiar…' : '–';
-  if (!$('stepR1').value && c.tgt != null) $('stepR1').value = c.tgt;
-  renderStepTable();
-}
-$('btnStep').addEventListener('click', () => {
-  const t = st.tel, c = st.cfg;
-  if (!t || st.link !== 'on' || !c) { $('stepState').textContent = 'Połącz z urządzeniem.'; return; }
-  if (t.mode !== 1) { $('stepState').textContent = 'Włącz tryb automatyczny (zakładka Sterowanie).'; return; }
-  if (res.act || res.pend) { $('stepState').textContent = 'Trwa próba – poczekaj na wynik.'; return; }
-  const r1 = Math.round($('stepR1').valueAsNumber * 100) / 100;
-  if (isNaN(r1) || r1 < 0.05 || r1 > c.fmax) { $('stepState').textContent = 'Podaj r1 od 0,05 N do siły maksymalnej (' + fmtF(c.fmax) + ').'; return; }
-  if (Math.abs(r1 - c.tgt) < 0.005) { $('stepState').textContent = 'r1 jest równe obecnej wartości zadanej (' + fmtF(c.tgt) + ').'; return; }
-  const dmin = $('stepDmin').valueAsNumber, vmax = $('stepVmax').valueAsNumber;
-  res.pend = { r0: c.tgt, r1, sent: Date.now(), dmin: isNaN(dmin) ? 0.5 : dmin, vmax: isNaN(vmax) ? null : vmax, var: $('stepVar').value.trim() };
-  $('stepState').textContent = 'Wysyłam TGT ' + r1.toFixed(2) + '…';
-  send('TGT ' + r1.toFixed(2)).then(ok => {
-    if (!ok) { res.pend = null; $('stepState').textContent = 'Nie udało się wysłać komendy TGT.'; }
-    setTimeout(readCfg, 300);
-  });
-});
-$('btnPing').addEventListener('click', pingStart);
-$('btnResStats').addEventListener('click', () => {
-  resResetCont(); res.i3 = 0; res.i3Seen = new Set(); res.appDrops = 0; res.rtt = []; res.lastOvl = null; renderRes();
-});
-$('btnResClear').addEventListener('click', () => { if (confirm('Usunąć wyniki prób skokowych?')) { res.steps = []; renderRes(); } });
-function resCsv() {
-  const H = ['nr', 'wariant', 'kierunek', 'r0_N', 'r1_N', 'd_N', 'B_dol_N', 'B_gora_N', 't_r_s', 't_s_s', 'kappa_proc', 'e_ust_N', 'IAE_Ns', 'ISE_N2s', 'ITAE_Ns2',
-    'E_u_proc_s', 'N_st', 'S_imp', 'F_max_okno_N', 'Fmax_N', 't_min_s', 't_r_do_t_min', 'war_F_le_0,9Fmax', 'war_t_s_lt_T', 'war_e_ust_w_B', 'okno_pelne', 'tryb_auto',
-    'dopuszczalny', 'zg', 'kp', 'ki', 'don', 'doff', 'step', 'pause', 'maxd', 'd_min_N', 'v_max_imp_s', 'probek'];
-  const rows = [H.join(';')];
-  for (const r of res.steps) rows.push([r.no, '"' + (r.wariant || '').replace(/"/g, '""') + '"', r.kier, csvNum(r.r0, 2), csvNum(r.r1, 2), csvNum(r.d, 3), csvNum(r.B0, 3), csvNum(r.B1, 3),
-    csvNum(r.tr, 3), csvNum(r.ts, 3), csvNum(r.kappa, 2), csvNum(r.eust, 4), csvNum(r.iae, 4), csvNum(r.ise, 4), csvNum(r.itae, 4), csvNum(r.eu, 2), r.nst ?? '', r.S ?? '',
-    csvNum(r.fmaxw, 3), csvNum(r.fmax, 2), csvNum(r.tmin, 3), csvNum(r.trTmin, 3), +!!r.w1, +!!r.w2, +!!r.w3, +!!r.pelne, +!!r.auto, +!!r.ok, r.zg ?? '',
-    csvNum(r.kp, 2), csvNum(r.ki, 2), csvNum(r.don, 3), csvNum(r.doff, 3), r.step ?? '', r.pause ?? '', r.maxd ?? '', csvNum(r.dmin, 3), r.vmax ?? '', r.n].join(';'));
-  const eta = resEta(), m = res.rtt.length ? res.rtt.reduce((s, x) => s + x, 0) / res.rtt.length : null;
-  rows.push('', 'wielkosc;wartosc',
-    'ramki_telemetrii;' + res.n, 'eta_proc;' + csvNum(eta == null ? null : eta * 100, 3), 'przerwy_powyzej_100_ms;' + res.gap2, 'przerwy_powyzej_600_ms;' + res.gap6,
-    'rozlaczenia_I3;' + res.i3, 'zerwania_A201;' + res.appDrops, 'RTT_srednie_ms;' + csvNum(m, 1),
-    'RTT_maks_ms;' + csvNum(res.rtt.length ? Math.max(...res.rtt) : null, 1), 'RTT_liczba;' + res.rtt.length,
-    'ostatnie_przeciazenie_ms;' + (res.lastOvl ? res.lastOvl.dur : ''), 'wersja_strony;' + APP_VER, 'program_na_plytce;' + (st.cfg?.fw ?? ''));
-  return rows.join('\n');
-}
 function cfgCsv() {
   const c = st.cfg || {}, rows = ['klucz;wartosc', 'wersja_strony;' + APP_VER, 'zapis;' + new Date().toISOString()];
   for (const [k, v] of Object.entries(c)) rows.push(k + ';' + (typeof v === 'number' ? String(v).replace('.', ',') : Array.isArray(v) ? '"' + JSON.stringify(v) + '"' : v));
   return rows.join('\n');
 }
-$('btnResCsv').addEventListener('click', () => {
-  const ts = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
-  download('hamulec_wyniki_' + ts + '.csv', '﻿' + resCsv());
-});
 
 // ---- okno eksportu (iPhone): udostępnianie, otwarcie, kopiowanie ----
 const csvFile = (name, text, type) => new File([text], name, { type });
