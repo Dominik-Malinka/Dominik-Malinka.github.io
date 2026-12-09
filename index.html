@@ -60,6 +60,9 @@ meter::-moz-meter-bar { background: var(--accent); border-radius: 6px; }
 [aria-pressed=true], [aria-checked=true], .active { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 650; }
 #modeSwitch, #winSeg, #logSeg { display: flex; flex-wrap: wrap; gap: 6px; }
 #modeSwitch button { flex: 1; min-height: 50px; font-size: 16px; }
+#algSwitch { display: flex; gap: 6px; margin: 6px 0; }
+#algSwitch button { flex: 1; min-height: 44px; font-size: 14px; }
+#algSwitch button[aria-checked="true"] { font-weight: 700; }
 
 /* nagłówek i zakładki */
 header { position: sticky; top: 0; z-index: 5; background: var(--bg); padding: 10px 0 8px; }
@@ -192,6 +195,8 @@ footer {
   <div class="panel">
   <h2>Tryb pracy</h2>
   <div id="modeSwitch"><button aria-checked="true" data-mode="man">Ręczny</button> <button aria-checked="false" data-mode="auto">Automatyczny</button></div>
+  <p class="sub">Algorytm trybu automatycznego:</p>
+  <div id="algSwitch" role="radiogroup"><button aria-checked="false" data-alg="2">2 · nadążny</button> <button aria-checked="false" data-alg="1">1 · dwustronny</button> <button aria-checked="false" data-alg="0">0 · PI</button></div>
   <p class="bad" id="modeErr"></p>
   <div id="manPanel">
     <div class="jog"><button id="jogMinus">Luzuj (przytrzymaj)</button> <button id="jogPlus">Dokręć (przytrzymaj)</button></div>
@@ -386,7 +391,7 @@ const CODES = {
   2: ['Telefon połączony z urządzeniem'],
   3: ['Telefon rozłączony', v => 'kod BLE ' + v],
   4: ['Tryb ręczny', v => WHY_MAN[v] ?? ''],
-  5: ['Tryb automatyczny', v => 'cel ' + fmtF(v / 100)],
+  5: ['Tryb automatyczny', v => v < 0 ? 'algorytm nadążny' : 'cel ' + fmtF(v / 100)],
   6: ['Zapisano punkt charakterystyki hamulca', v => fmtF(v / 100)],
   7: ['Bazowanie zakończone', v => v > 0 ? 'zakres pokrętła 0–' + v + ' imp.' : 'zero pokrętła ustalone'],
   8: ['Odpowiedź na PING', v => 'nr ' + v],
@@ -516,7 +521,7 @@ function onTel(t) {
   if (t.f > st.peak) st.peak = t.f;
   if (cfg.thr !== undefined && t.f > cfg.thr) st.holdS += dtS;
   const dh = (t.flags & 64) ? dragAt(t.pos) : null;
-  samples.push({ w: now, td: t.t, f: t.f, tgt: t.mode === 1 ? cfg.tgt : null, pos: t.pos, duty: t.duty, bat: t.bat, mode: t.mode, reg: t.reg,
+  samples.push({ w: now, td: t.t, f: t.f, tgt: t.mode === 1 && cfg.alg !== 2 ? cfg.tgt : null, pos: t.pos, duty: t.duty, bat: t.bat, mode: t.mode, reg: t.reg,
     fh: dh ? dh.f : null, mk: markOn, flags: t.flags, err: t.err, raw: t.raw });
   if (samples.length > MAX_SAMPLES) samples.splice(0, samples.length - MAX_SAMPLES);
   alarmCheck(t);
@@ -713,10 +718,13 @@ function render() {
     const ms = $('modeSwitch'), mode = t.mode === 1 ? 'auto' : 'man';
     ms.querySelectorAll('button').forEach(b => { b.setAttribute('aria-checked', b.dataset.mode === mode); b.disabled = t.mode === 2; });
     $('manPanel').hidden = mode !== 'man'; $('autoPanel').hidden = mode !== 'auto';
+    // 1.20H: algorytm 2 nie ma wartości zadanej – suwak celu ukryty
+    $('algSwitch').querySelectorAll('button').forEach(b => { b.setAttribute('aria-checked', String(+b.dataset.alg === cfg.alg)); b.disabled = t.mode === 2; });
+    document.querySelector('#autoPanel .tgt').hidden = cfg.alg === 2; $('tgtRange').hidden = cfg.alg === 2;
     $('autoHelp').textContent = cfg.don === undefined ? 'Siła zadana.' : cfg.alg === 2 ?
       'Algorytm nadążny: hamulec jest dokręcany tak, by szpula ślizgała się przy sile o ' + fmtF(cfg.mrg ?? 0.5) + ' większej od zmierzonej. ' +
       'Luzowanie do punktu neutralnego (' + (cfg.neu ?? 70) + '%' + (cfg.pn > 0 ? ' = ' + cfg.pn + ' imp.' : '') + '), gdy siła przez ' + (cfg.lts ?? 60) +
-      ' s nie zmieni się o więcej niż ' + fmtF(cfg.ldf ?? 0.2) + ' albo przekroczy ' + fmtF(cfg.fmax) + '. Wartość zadana nie jest używana.' :
+      ' s nie zmieni się o więcej niż ' + fmtF(cfg.ldf ?? 0.2) + ' albo przekroczy ' + fmtF(cfg.fmax) + '.' :
       ((cfg.alg === 1 ? 'Siła zadana. Gdy siła wzrośnie do ' + fmtF(cfg.tgt + cfg.don) + ', hamulec jest luzowany krokami do ' + fmtF(cfg.tgt + cfg.doff) +
         (cfg.fl > 0 ? ' (najwyżej do granicy luzowania)' : '') + '. Gdy siła spadnie do ' + fmtF(cfg.tgt - cfg.don) :
       'Siła zadana. Powyżej celu hamulec jest luzowany' + ({ 0: ' regulatorem PI' }[cfg.alg] ?? '') + '. Gdy siła spadnie do ' + fmtF(cfg.tgt - cfg.don)) +
@@ -742,7 +750,9 @@ function render() {
       'siła hamowania ' + (dh.rel < 0 ? '< ' : dh.rel > 0 ? '> ' : '≈ ') + fmtF(dh.f) +
       ' · poślizg na belce ≈ ' + fmtF(dh.f * (cfg.kb ?? 0.91)) : '';
     $('hnHint').textContent = hnHint(+$('hnVal').value);
-    $('modelTxt').textContent = cfg.ps > 0 ? 'Model hamulca: cel ' + fmtF(cfg.tgt) + ' na belce ≈ pozycja ' + cfg.ps + ' imp.' +
+    $('modelTxt').textContent = cfg.alg === 2 ? (dh ? 'Szpula ślizga się przy ≈ ' + fmtF(dh.f * (cfg.kb ?? 0.88)) + ' (dokręcany do siły zmierzonej + ' + fmtF(cfg.mrg ?? 0.5) + ')' : '') +
+      (cfg.pn > 0 ? ' · punkt neutralny ' + cfg.pn + ' imp. (' + (cfg.neu ?? 70) + '%)' : '') :
+      cfg.ps > 0 ? 'Model hamulca: cel ' + fmtF(cfg.tgt) + ' na belce ≈ pozycja ' + cfg.ps + ' imp.' +
       (pct(cfg.ps, cfg) !== null ? ' (' + Math.round(pct(cfg.ps, cfg)) + '%)' : '') + (cfg.fl > 0 ? ' · granica luzowania ' + cfg.fl + ' imp.' : '') :
       (cfg.mdl === 0 ? 'Model hamulca wyłączony (MDL 0).' : '');
 
@@ -805,6 +815,11 @@ function renderCfg() {
 // ====================================================================
 //  Sterowanie: tryb, ruch ręczny, cel
 // ====================================================================
+// 1.20H: przełącznik algorytmu (komenda ALG); zmiana w trybie auto zaczyna algorytm od nowa przy tej samej nastawie
+$('algSwitch').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b || !st.cfg || +b.dataset.alg === st.cfg.alg) return;
+  send('ALG ' + b.dataset.alg).then(() => setTimeout(readCfg, 300));
+});
 $('modeSwitch').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b || !st.tel) return;
   if (b.dataset.mode === 'auto') {
