@@ -268,14 +268,14 @@ footer {
   <h2>Charakterystyka hamulca</h2>
   <p class="kv">Stan: <b id="dmState">–</b><br>Największa siła od zatrzymania silnika (do 10 s): <b id="dmPeak">–</b></p>
   <table id="dmTable"></table>
-  <p><small>W trybie ręcznym ustaw pokrętło, pociągnij żyłkę ręką, aż szpula ruszy, puść i naciśnij „Zapisz punkt” (w ciągu 10 s). Zapisywane jest położenie i największa siła od zatrzymania silnika. Powtórz dla 4–8 położeń w całym zakresie. Wymaga ustalonego zera i kalibracji siły. Po zmianie ilości żyłki na szpuli charakterystykę trzeba wyznaczyć ponownie.</small></p>
+  <p><small>W trybie ręcznym ustaw pokrętło, pociągnij żyłkę ręką, aż szpula ruszy, puść i naciśnij „Zapisz punkt” (w ciągu 10 s). Zapisywane jest położenie i największa siła od zatrzymania silnika. Powtórz dla 4–16 położeń w całym zakresie (bez charakterystyki program 1.10H ma wbudowaną z 09.12, komenda DDEF). Wymaga ustalonego zera i kalibracji siły. Po zmianie ilości żyłki na szpuli charakterystykę trzeba wyznaczyć ponownie.</small></p>
   <button data-cmd="DPT" data-reload="500">Zapisz punkt</button>
   <button data-cmd="DCLR" data-reload="400" data-confirm="Usunąć wszystkie punkty charakterystyki hamulca?">Usuń punkty</button>
   </div>
   <div class="panel">
   <h2>Siły i regulator</h2>
   <div id="numSettings"></div>
-  <button data-cmd="DEF" data-reload="400" data-confirm="Przywrócić domyślne nastawy sił i regulatora (cel 1 N, siła maks. 3 N, Kp 40, Ki 20 itd.)? Kalibracja i limity pozycji zostaną.">Przywróć nastawy domyślne</button>
+  <button data-cmd="DEF" data-reload="400" data-confirm="Przywrócić domyślne nastawy sił i regulatora (algorytm 2 nadążny: zapas 0,5 N, punkt neutralny 70%, 60 s, 0,2 N; siła maks. 8 N, przerwa 700 ms itd.)? Kalibracja i limity pozycji zostaną.">Przywróć nastawy domyślne</button>
   <p class="note">Wartości domyślne są dobrane do prób bez wody (ciężarek ok. 50 g, ciągnięcie ręką ok. 2 N).</p>
   </div>
   <div class="panel">
@@ -354,8 +354,8 @@ function toast(msg, kind = '') {
   setTimeout(() => t.remove(), kind === 'e' ? 6000 : 3500);
 }
 // wersja strony (widoczna pod przyciskiem „Połącz”), pozwala sprawdzić, czy telefon nie trzyma starej kopii
-const APP_VER = '1.18H';
-const FW_REQ = '1.9H';   // wersja programu mikrokontrolera, z którą współpracuje ta strona
+const APP_VER = '1.20H';
+const FW_REQ = '1.11H';   // wersja programu mikrokontrolera, z którą współpracuje ta strona
 $('appVer').textContent = 'Wersja strony ' + APP_VER;
 // błędy skryptu pokazywane na ekranie zamiast cichego zatrzymania
 window.addEventListener('error', e => toast('Błąd strony: ' + e.message, 'e'));
@@ -380,7 +380,7 @@ const RESET = { 0: 'nieznana', 1: 'włączenie zasilania', 2: 'przycisk/pin EN',
 const WHY_MAN = { 0: 'na żądanie', 1: 'zatrzymanie silnika lub błąd', 2: 'krytycznie niski stan baterii', 3: 'utrata pomiaru siły' };
 const V = v => (v / 1000).toFixed(2).replace('.', ',') + ' V';
 const WHY_DPT = { 1: 'włącz tryb ręczny', 2: 'ustal zero pokrętła', 3: 'skalibruj czujnik siły',
-  4: 'brak siły – pociągnij żyłkę, aż szpula ruszy', 5: 'zapisano już 8 punktów' };
+  4: 'brak siły – pociągnij żyłkę, aż szpula ruszy', 5: 'zapisano już 16 punktów' };
 const CODES = {
   1: ['Uruchomienie urządzenia', v => 'przyczyna: ' + (RESET[v] ?? v)],
   2: ['Telefon połączony z urządzeniem'],
@@ -466,9 +466,18 @@ let markOn = false;
 
 // szacowana siła hamowania z charakterystyki (punkty [położenie, siła] z urządzenia)
 // zwraca { f, rel } – rel: -1 poniżej zmierzonego zakresu, 0 w zakresie, 1 powyżej; null bez charakterystyki
+// 1.19H: punkty używane w sterowaniu – siły po korekcie monotonicznej (dmc), gdy program je podaje
+function dmUsed(c) { return Array.isArray(c.dmc) && c.dmc.length === c.dm.length ? c.dm.map((p, i) => [p[0], c.dmc[i]]) : c.dm; }
+// 1.19H: skala położenia – 0% w pierwszym punkcie charakterystyki, 100% w ostatnim punkcie części rosnącej (p0, p100);
+// bez nich jak dotąd: 0…limit górny. Zwraca null, gdy skali nie ma.
+function pct(pos, c = st.cfg || {}) {
+  if (c.p0 >= 0 && c.p100 > c.p0) return (pos - c.p0) / (c.p100 - c.p0) * 100;
+  if (c.pmax > 0) return pos / c.pmax * 100;
+  return null;
+}
 function dragAt(pos) {
   const c = st.cfg; if (!c || !c.dmok || !Array.isArray(c.dm) || c.dm.length < 2) return null;
-  const d = c.dm;
+  const d = dmUsed(c);
   if (pos <= d[0][0]) return { f: d[0][1], rel: pos < d[0][0] ? -1 : 0 };
   for (let i = 1; i < d.length; i++)
     if (pos <= d[i][0]) return { f: d[i - 1][1] + (d[i][1] - d[i - 1][1]) * (pos - d[i - 1][0]) / (d[i][0] - d[i - 1][0]), rel: 0 };
@@ -478,7 +487,7 @@ function dragAt(pos) {
 // 1.15H: położenie dla zadanej siły poślizgu na belce (odwrotność modelu, część rosnąca charakterystyki)
 function posForBeam(fb) {
   const c = st.cfg; if (!c || !c.dmok || !Array.isArray(c.dm) || c.dm.length < 2) return null;
-  let d = c.dm, top = 0; while (top + 1 < d.length && d[top + 1][1] >= d[top][1]) top++;
+  let d = dmUsed(c), top = 0; for (let i = 1; i < d.length; i++) if (d[i][1] > d[top][1]) top = i;   // 1.19H: do największej siły
   const f = fb / (c.kb ?? 0.91);
   if (f <= d[0][1]) return { p: d[0][0], rel: -1 };
   for (let i = 1; i <= top; i++) if (f <= d[i][1]) {
@@ -491,7 +500,8 @@ function hnHint(v) {
   const r = posForBeam(v), c = st.cfg || {};
   if (!r) return '(potrzebna charakterystyka)';
   let p = r.p; if (c.pmax > 0 && p > c.pmax) p = c.pmax;
-  return '→ ' + p + ' imp.' + (c.pmax > 0 ? ' (' + Math.round(p / c.pmax * 100) + '%)' : '') +
+  const q = pct(p, c);
+  return '→ ' + p + ' imp.' + (q !== null ? ' (' + Math.round(q) + '%)' : '') +
     (r.rel < 0 ? ', poniżej zmierzonego zakresu' : r.rel > 0 ? ', ponad największą zmierzoną siłę' : '');
 }
 
@@ -527,7 +537,7 @@ let seenSeq = new Set();
 const UUID = {
   svc: '6a4e0001-6c2b-4f5e-9a3d-1f0c2b7e9a10', tel: '6a4e0002-6c2b-4f5e-9a3d-1f0c2b7e9a10',
   cmd: '6a4e0003-6c2b-4f5e-9a3d-1f0c2b7e9a10', cfg: '6a4e0004-6c2b-4f5e-9a3d-1f0c2b7e9a10',
-  log: '6a4e0005-6c2b-4f5e-9a3d-1f0c2b7e9a10'
+  log: '6a4e0005-6c2b-4f5e-9a3d-1f0c2b7e9a10', dmp: '6a4e0006-6c2b-4f5e-9a3d-1f0c2b7e9a10'
 };
 const ble = { device: null, ch: {}, manual: false, retries: 0 };
 let gattQ = Promise.resolve(), gattBusy = 0;
@@ -546,6 +556,9 @@ async function bleSetup() {
   const srv = await ble.device.gatt.connect();
   const svc = await srv.getPrimaryService(UUID.svc);
   for (const k of ['tel', 'cmd', 'cfg', 'log']) ble.ch[k] = await svc.getCharacteristic(UUID[k]);
+  // 1.19H: punkty charakterystyki w osobnej charakterystyce (program 1.10H); starszy program jej nie ma
+  try { ble.ch.dmp = await svc.getCharacteristic(UUID.dmp); } catch { ble.ch.dmp = null; }
+  st.dmap = null; st.dmv = null;
   ble.ch.tel.addEventListener('characteristicvaluechanged', e => onTel(parseTel(e.target.value)));
   ble.ch.log.addEventListener('characteristicvaluechanged', e => {
     const dv = e.target.value;
@@ -613,6 +626,14 @@ async function readCfg() {
   try {
     const dv = await gatt(() => ble.ch.cfg.readValue());
     st.cfg = JSON.parse(new TextDecoder().decode(dv));
+    // 1.19H: punkty charakterystyki (dm – zmierzone, dmc – po korekcie monotonicznej) czytane tylko po zmianie (dmv)
+    if (ble.ch.dmp && typeof st.cfg.dmv === 'number') {
+      if (st.cfg.dmv !== st.dmv || !st.dmap) {
+        const dd = await gatt(() => ble.ch.dmp.readValue());
+        st.dmap = JSON.parse(new TextDecoder().decode(dd)); st.dmv = st.cfg.dmv;
+      }
+      st.cfg.dm = st.dmap.dm; st.cfg.dmc = st.dmap.dmc;
+    }
     renderCfg();
   } catch (e) { console.warn('cfg', e); }
 }
@@ -692,12 +713,15 @@ function render() {
     const ms = $('modeSwitch'), mode = t.mode === 1 ? 'auto' : 'man';
     ms.querySelectorAll('button').forEach(b => { b.setAttribute('aria-checked', b.dataset.mode === mode); b.disabled = t.mode === 2; });
     $('manPanel').hidden = mode !== 'man'; $('autoPanel').hidden = mode !== 'auto';
-    $('autoHelp').textContent = cfg.don === undefined ? 'Siła zadana.' :
-      (cfg.alg === 1 ? 'Siła zadana. Gdy siła wzrośnie do ' + fmtF(cfg.tgt + cfg.don) + ', hamulec jest luzowany krokami do ' + fmtF(cfg.tgt + cfg.doff) +
+    $('autoHelp').textContent = cfg.don === undefined ? 'Siła zadana.' : cfg.alg === 2 ?
+      'Algorytm nadążny: hamulec jest dokręcany tak, by szpula ślizgała się przy sile o ' + fmtF(cfg.mrg ?? 0.5) + ' większej od zmierzonej. ' +
+      'Luzowanie do punktu neutralnego (' + (cfg.neu ?? 70) + '%' + (cfg.pn > 0 ? ' = ' + cfg.pn + ' imp.' : '') + '), gdy siła przez ' + (cfg.lts ?? 60) +
+      ' s nie zmieni się o więcej niż ' + fmtF(cfg.ldf ?? 0.2) + ' albo przekroczy ' + fmtF(cfg.fmax) + '. Wartość zadana nie jest używana.' :
+      ((cfg.alg === 1 ? 'Siła zadana. Gdy siła wzrośnie do ' + fmtF(cfg.tgt + cfg.don) + ', hamulec jest luzowany krokami do ' + fmtF(cfg.tgt + cfg.doff) +
         (cfg.fl > 0 ? ' (najwyżej do granicy luzowania)' : '') + '. Gdy siła spadnie do ' + fmtF(cfg.tgt - cfg.don) :
       'Siła zadana. Powyżej celu hamulec jest luzowany' + ({ 0: ' regulatorem PI' }[cfg.alg] ?? '') + '. Gdy siła spadnie do ' + fmtF(cfg.tgt - cfg.don)) +
       ', hamulec jest dokręcany krokami do ' + fmtF(cfg.tgt - cfg.doff) + ', najpierw do ustawienia z chwili włączenia trybu' +
-      ({ 0: '.', 1: ', a potem dalej (zgoda: zawsze).', 2: ', a dalej tylko wtedy, gdy szpula oddaje żyłkę.' }[cfg.zg] ?? '.');
+      ({ 0: '.', 1: ', a potem dalej (zgoda: zawsze).', 2: ', a dalej tylko wtedy, gdy szpula oddaje żyłkę.' }[cfg.zg] ?? '.'));
     const rs = $('regState');
     rs.textContent = t.mode === 2 ? 'Bazowanie: ' + (HOME_TXT[t.reg] ?? '…') : REG_TXT[t.reg] ?? '–';
     $('modeErr').textContent = t.mode === 2 ? 'Trwa bazowanie – ' + (HOME_TXT[t.reg] ?? '…') + ' STOP przerywa.' : (t.flags & 128) ? 'Bateria krytycznie niska – napęd wyłączony.' : '';
@@ -709,16 +733,17 @@ function render() {
       !(t.flags & 64) ? '(ustal zero pokrętła)' : (cfg.dm && cfg.dm.length >= 2) ? '(charakterystyka niepoprawna)' : '(brak charakterystyki – Ustawienia)';
 
     // pozycja
-    const lim = (t.flags & 4) && cfg.pmax > 0;
-    $('posTxt').textContent = t.pos + ' imp.' + (lim ? ' (' + Math.round(t.pos / cfg.pmax * 100) + '%)' : '');
-    $('posBar').value = lim ? Math.min(100, Math.max(0, t.pos / cfg.pmax * 100)) : 0;
+    const q = (t.flags & 64) ? pct(t.pos, cfg) : null;   // 1.19H: 0% = pierwszy, 100% = ostatni punkt charakterystyki
+    const lim = q !== null && ((cfg.p0 >= 0 && cfg.p100 > cfg.p0) || (t.flags & 4));
+    $('posTxt').textContent = t.pos + ' imp.' + (lim ? ' (' + Math.round(q) + '%)' : '');
+    $('posBar').value = lim ? Math.min(100, Math.max(0, q)) : 0;
     // 1.15H: siła hamowania i siła poślizgu na belce obok procentu dokręcenia (model z punktów charakterystyki)
-    $('posForce').textContent = dh ? 'Dokręcenie ' + (lim ? Math.round(t.pos / cfg.pmax * 100) + '% · ' : '') +
+    $('posForce').textContent = dh ? 'Dokręcenie ' + (lim ? Math.round(q) + '% · ' : '') +
       'siła hamowania ' + (dh.rel < 0 ? '< ' : dh.rel > 0 ? '> ' : '≈ ') + fmtF(dh.f) +
       ' · poślizg na belce ≈ ' + fmtF(dh.f * (cfg.kb ?? 0.91)) : '';
     $('hnHint').textContent = hnHint(+$('hnVal').value);
     $('modelTxt').textContent = cfg.ps > 0 ? 'Model hamulca: cel ' + fmtF(cfg.tgt) + ' na belce ≈ pozycja ' + cfg.ps + ' imp.' +
-      (cfg.pmax > 0 ? ' (' + Math.round(cfg.ps / cfg.pmax * 100) + '%)' : '') + (cfg.fl > 0 ? ' · granica luzowania ' + cfg.fl + ' imp.' : '') :
+      (pct(cfg.ps, cfg) !== null ? ' (' + Math.round(pct(cfg.ps, cfg)) + '%)' : '') + (cfg.fl > 0 ? ' · granica luzowania ' + cfg.fl + ' imp.' : '') :
       (cfg.mdl === 0 ? 'Model hamulca wyłączony (MDL 0).' : '');
 
     // dolny pasek
@@ -763,8 +788,10 @@ function renderCfg() {
   $('dmState').textContent = dm.length === 0 ? 'brak punktów' : dm.length === 1 ? '1 punkt – potrzebne co najmniej 2' :
     c.dmok ? dm.length + ' pkt, poprawna' : dm.length + ' pkt, niepoprawna (siła musi rosnąć z położeniem)';
   $('dmState').className = dm.length >= 2 && !c.dmok ? 'bad' : '';
-  $('dmTable').innerHTML = dm.length ? '<tr><th>Położenie</th><th>Siła ruszenia szpuli</th></tr>' +
-    dm.map(p => `<tr><td>${p[0]} imp.</td><td>${fmtF(p[1])}</td></tr>`).join('') : '';
+  const dc = Array.isArray(c.dmc) && c.dmc.length === dm.length ? c.dmc : null;   // 1.19H: kolumna po korekcie
+  $('dmTable').innerHTML = dm.length ? '<tr><th>Położenie</th><th>Siła ruszenia szpuli</th>' + (dc ? '<th>Po korekcie</th>' : '') + '</tr>' +
+    dm.map((p, i) => `<tr><td>${p[0]} imp.${pct(p[0], c) !== null && c.p100 > 0 ? ' (' + Math.round(pct(p[0], c)) + '%)' : ''}</td><td>${fmtF(p[1])}</td>` +
+      (dc ? `<td>${Math.abs(dc[i] - p[1]) > 0.004 ? '<b>' + fmtF(dc[i]) + '</b>' : fmtF(dc[i])}</td>` : '') + '</tr>').join('') : '';
   for (const s of NUM_SETTINGS) {
     const inp = $('set-' + s.id);
     if (inp && document.activeElement !== inp && typeof c[s.id] === 'number') inp.value = +c[s.id].toFixed(2);
@@ -839,7 +866,12 @@ $('btnPeakReset').addEventListener('click', () => { st.peak = 0; st.holdS = 0; s
 const NUM_SETTINGS = [
   { id: 'fmax', cmd: 'FMAX', label: 'Siła maksymalna', help: 'W trybie automatycznym powyżej niej hamulec jest luzowany; w ręcznym tylko alarm', force: true, min: 0.2, max: 300 },
   { id: 'thr', cmd: 'THR', label: 'Próg napiętej żyłki', help: 'Poniżej progu regulator nie działa', force: true, min: 0, max: 50 },
-  { id: 'alg', cmd: 'ALG', label: 'Algorytm trybu automatycznego', help: '1 – dwustronny progowo-przyrostowy (luzowanie i dokręcanie krokami), 0 – luzowanie regulatorem PI', unit: '0 lub 1', min: 0, max: 1, int: true },
+  { id: 'alg', cmd: 'ALG', label: 'Algorytm trybu automatycznego', help: '2 – nadążny (siła poślizgu o zapas ponad siłę zmierzoną, luzowanie do punktu neutralnego), 1 – dwustronny progowo-przyrostowy, 0 – luzowanie regulatorem PI', unit: '0, 1 lub 2', min: 0, max: 2, int: true },
+  { id: 'mrg', cmd: 'MRG', label: 'Zapas siły poślizgu (alg. 2)', help: 'Hamulec dokręcany tak, by szpula ślizgała się przy sile o tyle większej od zmierzonej', force: true, min: 0, max: 10 },
+  { id: 'neu', cmd: 'NEU', label: 'Punkt neutralny (alg. 2)', help: 'Położenie, do którego hamulec jest luzowany; 0% = pierwszy, 100% = ostatni punkt charakterystyki', unit: '%', min: 0, max: 100 },
+  { id: 'lts', cmd: 'LTS', label: 'Czas bez zmiany siły (alg. 2)', help: 'Po tylu sekundach bez zmiany siły o więcej niż próg hamulec jest luzowany do punktu neutralnego', unit: 's', min: 1, max: 3600, int: true },
+  { id: 'ldf', cmd: 'LDF', label: 'Próg zmiany siły (alg. 2)', help: 'Zmiana siły, która zeruje odliczanie czasu', force: true, min: 0.01, max: 10 },
+  { id: 'lht', cmd: 'LHT', label: 'Przerwa w dokręcaniu po luzowaniu (alg. 2)', help: 'Najdłuższy czas, przez który po luzowaniu hamulec nie jest dokręcany, jeśli siła nie rośnie', unit: 's', min: 0, max: 3600, int: true },
   { id: 'kp', cmd: 'KP', label: 'Wzmocnienie Kp', help: 'Część proporcjonalna regulatora PI (tylko algorytm 0)', unit: '%/N', min: 0, max: 500 },
   { id: 'ki', cmd: 'KI', label: 'Wzmocnienie Ki', help: 'Część całkująca regulatora PI (tylko algorytm 0)', unit: '%/(N·s)', min: 0, max: 500 },
   { id: 'maxd', cmd: 'MAXD', label: 'Maks. wypełnienie PWM', help: 'Ogranicza prędkość i moment silnika', unit: '%', min: 20, max: 100 },
