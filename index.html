@@ -264,7 +264,7 @@ footer {
   <p class="kv">Pozycja: <b id="kvPos">–</b><br>Limit górny: <b id="kvPmax">–</b><br>Zero ustalone: <b id="kvZk">–</b></p>
   <button data-cmd="ZERO" data-reload="400" data-confirm="Ustawić obecną pozycję jako zero (pełny luz)?">Zero tutaj</button>
   <button data-cmd="PMAX" data-reload="400" data-confirm="Ustawić obecną pozycję jako maksymalne dokręcenie?">Maksimum tutaj</button>
-  <button data-cmd="PCLR" data-reload="400" data-confirm="Usunąć limity pozycji?">Usuń limity</button>
+  <button data-cmd="PCLR" data-reload="400" data-confirm="Usunąć oba limity pozycji: zero i maksimum? Do ponownego ustawienia zera charakterystyka hamulca i algorytm 1 nie będą działać.">Usuń limity</button>
   <p><button data-cmd="HOME2" data-reload="400" data-confirm="Bazowanie automatyczne: silnik odkręci pokrętło do oporu (zero), dokręci do oporu (limit górny), a potem wróci do obecnego ustawienia hamulca. Żyłka powinna być luźna. Kontynuować?">Bazowanie automatyczne</button>
   <button data-cmd="HOME" data-reload="400" data-confirm="Bazowanie odkręci hamulec aż do oporu i ustawi tam zero. Limit górny się nie zmieni. Kontynuować?">Tylko zero (w lewo)</button></p>
   <p class="note">Zero to pełny luz, maksimum to najmocniejsze bezpieczne dokręcenie. Bazowanie automatyczne ustawia zero przy lewym oporze, a limit górny 5% zakresu przed prawym oporem, i wraca do ustawienia sprzed bazowania. Opór to miejsce, w którym silnik staje. STOP przerywa bazowanie.</p>
@@ -273,7 +273,7 @@ footer {
   <h2>Charakterystyka hamulca</h2>
   <p class="kv">Stan: <b id="dmState">–</b><br>Największa siła od zatrzymania silnika (do 10 s): <b id="dmPeak">–</b></p>
   <table id="dmTable"></table>
-  <p><small>W trybie ręcznym ustaw pokrętło, pociągnij żyłkę ręką, aż szpula ruszy, puść i naciśnij „Zapisz punkt” (w ciągu 10 s). Zapisywane jest położenie i największa siła od zatrzymania silnika. Powtórz dla 4–16 położeń w całym zakresie (bez charakterystyki program 1.10H ma wbudowaną z 09.12, komenda DDEF). Wymaga ustalonego zera i kalibracji siły. Po zmianie ilości żyłki na szpuli charakterystykę trzeba wyznaczyć ponownie.</small></p>
+  <p><small>W trybie ręcznym ustaw pokrętło, pociągnij żyłkę ręką, aż szpula ruszy, puść i naciśnij „Zapisz punkt” (w ciągu 10 s). Zapisywane jest położenie i największa siła od zatrzymania silnika. Powtórz dla 4–16 położeń w całym zakresie (bez charakterystyki program 1.10H ma wbudowaną z 09.12, komenda DDEF). Wymaga ustalonego zera i kalibracji siły. Po zmianie ilości żyłki na szpuli charakterystykę trzeba wyznaczyć ponownie. Po zmianie maksimum (Maksimum tutaj, bazowanie) położenia punktów przeliczają się proporcjonalnie do nowego zakresu zero–maksimum.</small></p>
   <button data-cmd="DPT" data-reload="500">Zapisz punkt</button>
   <button data-cmd="DCLR" data-reload="400" data-confirm="Usunąć wszystkie punkty charakterystyki hamulca?">Usuń punkty</button>
   </div>
@@ -359,8 +359,8 @@ function toast(msg, kind = '') {
   setTimeout(() => t.remove(), kind === 'e' ? 6000 : 3500);
 }
 // wersja strony (widoczna pod przyciskiem „Połącz”), pozwala sprawdzić, czy telefon nie trzyma starej kopii
-const APP_VER = '1.21H';
-const FW_REQ = '1.12H';   // wersja programu mikrokontrolera, z którą współpracuje ta strona
+const APP_VER = '1.23H';
+const FW_REQ = '1.14H';   // wersja programu mikrokontrolera, z którą współpracuje ta strona
 $('appVer').textContent = 'Wersja strony ' + APP_VER;
 // błędy skryptu pokazywane na ekranie zamiast cichego zatrzymania
 window.addEventListener('error', e => toast('Błąd strony: ' + e.message, 'e'));
@@ -640,7 +640,7 @@ async function readCfg() {
         const dd = await gatt(() => ble.ch.dmp.readValue());
         st.dmap = JSON.parse(new TextDecoder().decode(dd)); st.dmv = st.cfg.dmv;
       }
-      st.cfg.dm = st.dmap.dm; st.cfg.dmc = st.dmap.dmc;
+      st.cfg.dm = st.dmap.dm; st.cfg.dmc = st.dmap.dmc; st.cfg.dmref = st.dmap.ref;   // 1.23H: maksimum, do którego przeliczono punkty
     }
     renderCfg();
   } catch (e) { console.warn('cfg', e); }
@@ -797,7 +797,8 @@ function renderCfg() {
   $('kvZk').textContent = c.zk ? 'tak' : 'nie';
   const dm = Array.isArray(c.dm) ? c.dm : [];
   $('dmState').textContent = dm.length === 0 ? 'brak punktów' : dm.length === 1 ? '1 punkt – potrzebne co najmniej 2' :
-    c.dmok ? dm.length + ' pkt, poprawna' : dm.length + ' pkt, niepoprawna (siła musi rosnąć z położeniem)';
+    (c.dmok ? dm.length + ' pkt, poprawna' : dm.length + ' pkt, niepoprawna (siła musi rosnąć z położeniem)') +
+    (dm.length && c.dmref > 0 ? ', dopasowana do maksimum ' + c.dmref + ' imp.' : '');   // 1.23H
   $('dmState').className = dm.length >= 2 && !c.dmok ? 'bad' : '';
   const dc = Array.isArray(c.dmc) && c.dmc.length === dm.length ? c.dmc : null;   // 1.19H: kolumna po korekcie
   $('dmTable').innerHTML = dm.length ? '<tr><th>Położenie</th><th>Siła ruszenia szpuli</th>' + (dc ? '<th>Po korekcie</th>' : '') + '</tr>' +
