@@ -196,7 +196,7 @@ footer {
   <h2>Tryb pracy</h2>
   <div id="modeSwitch"><button aria-checked="true" data-mode="man">Ręczny</button> <button aria-checked="false" data-mode="auto">Automatyczny</button></div>
   <p class="sub">Algorytm trybu automatycznego:</p>
-  <div id="algSwitch" role="radiogroup"><button aria-checked="false" data-alg="2">2 · nadążny</button> <button aria-checked="false" data-alg="1">1 · dwustronny</button> <button aria-checked="false" data-alg="0">0 · PI</button></div>
+  <div id="algSwitch" role="radiogroup"><button aria-checked="false" data-alg="1">1 · progowo-przyrostowy</button> <button aria-checked="false" data-alg="2">2 · PI</button></div>
   <p class="bad" id="modeErr"></p>
   <div id="manPanel">
     <div class="jog"><button id="jogMinus">Luzuj (przytrzymaj)</button> <button id="jogPlus">Dokręć (przytrzymaj)</button></div>
@@ -221,7 +221,7 @@ footer {
   <span class="sp"></span><button id="btnPause">Pauza</button> <button id="btnCsv">CSV</button></div>
   <div class="panel">
   <canvas id="chart"></canvas>
-  <div class="legend"><span><i class="sw" style="--c: var(--c-force)"></i>siła na żyłce</span><span id="legTgt"><i class="sw" style="--c: var(--c-target)"></i>cel (tryb automatyczny, alg. 0 i 1)</span><span><i class="sw dash" style="--c: var(--err)"></i>siła maksymalna</span><span><i class="sw dash" style="--c: var(--mute)"></i>szacowana siła hamowania</span><span><i class="sw box" style="--c: var(--c-mark)"></i>znacznik</span></div>
+  <div class="legend"><span><i class="sw" style="--c: var(--c-force)"></i>siła na żyłce</span><span id="legTgt"><i class="sw" style="--c: var(--c-target)"></i>cel (tryb automatyczny, alg. 2 – PI)</span><span><i class="sw dash" style="--c: var(--err)"></i>siła maksymalna</span><span><i class="sw dash" style="--c: var(--mute)"></i>szacowana siła hamowania</span><span><i class="sw box" style="--c: var(--c-mark)"></i>znacznik</span></div>
   </div>
   <div class="panel">
   <h3>Położenie pokrętła, imp.</h3>
@@ -280,7 +280,7 @@ footer {
   <div class="panel">
   <h2>Siły i regulator</h2>
   <div id="numSettings"></div>
-  <button data-cmd="DEF" data-reload="400" data-confirm="Przywrócić domyślne nastawy sił i regulatora (algorytm 2 nadążny: zapas 0,5 N, punkt neutralny 70%, 60 s, 0,2 N; siła maks. 8 N, przerwa 700 ms itd.)? Kalibracja i limity pozycji zostaną.">Przywróć nastawy domyślne</button>
+  <button data-cmd="DEF" data-reload="400" data-confirm="Przywrócić domyślne nastawy sił i regulatora (algorytm 1 progowo-przyrostowy: zapas 0,5 N, punkt neutralny 70%, 60 s, 0,2 N; siła maks. 8 N, przerwa 700 ms itd.)? Kalibracja i limity pozycji zostaną.">Przywróć nastawy domyślne</button>
   <p class="note">Wartości domyślne są dobrane do prób bez wody (ciężarek ok. 50 g, ciągnięcie ręką ok. 2 N).</p>
   </div>
   <div class="panel">
@@ -359,8 +359,8 @@ function toast(msg, kind = '') {
   setTimeout(() => t.remove(), kind === 'e' ? 6000 : 3500);
 }
 // wersja strony (widoczna pod przyciskiem „Połącz”), pozwala sprawdzić, czy telefon nie trzyma starej kopii
-const APP_VER = '1.20H';
-const FW_REQ = '1.11H';   // wersja programu mikrokontrolera, z którą współpracuje ta strona
+const APP_VER = '1.21H';
+const FW_REQ = '1.12H';   // wersja programu mikrokontrolera, z którą współpracuje ta strona
 $('appVer').textContent = 'Wersja strony ' + APP_VER;
 // błędy skryptu pokazywane na ekranie zamiast cichego zatrzymania
 window.addEventListener('error', e => toast('Błąd strony: ' + e.message, 'e'));
@@ -391,7 +391,7 @@ const CODES = {
   2: ['Telefon połączony z urządzeniem'],
   3: ['Telefon rozłączony', v => 'kod BLE ' + v],
   4: ['Tryb ręczny', v => WHY_MAN[v] ?? ''],
-  5: ['Tryb automatyczny', v => v < 0 ? 'algorytm nadążny' : 'cel ' + fmtF(v / 100)],
+  5: ['Tryb automatyczny', v => v < 0 ? 'algorytm progowo-przyrostowy' : 'cel ' + fmtF(v / 100)],
   6: ['Zapisano punkt charakterystyki hamulca', v => fmtF(v / 100)],
   7: ['Bazowanie zakończone', v => v > 0 ? 'zakres pokrętła 0–' + v + ' imp.' : 'zero pokrętła ustalone'],
   8: ['Odpowiedź na PING', v => 'nr ' + v],
@@ -465,7 +465,7 @@ const samples = [];        // { w, f, tgt, pos, duty, bat, mode, fh, mk }
 const MAX_SAMPLES = 72000; // 1 h przy 20 Hz
 const REG_TXT = { 0: '–', 1: 'Czuwa: żyłka luźna', 2: 'Trzyma: siła w granicach celu', 3: 'Luzuje hamulec: siła powyżej celu',
   4: 'Dokręca krokami do ustawienia z chwili włączenia trybu', 5: 'Przeciążenie: luzowanie awaryjne', 6: 'Dokręca krokami ponad ustawienie: siła poniżej progu' };
-// 1.20H: opisy stanów dla algorytmu nadążnego (bez wartości zadanej)
+// 1.21H: opisy stanów dla algorytmu 1 – progowo-przyrostowego (bez wartości zadanej)
 const REG_TXT2 = { 0: '–', 1: 'Czuwa: żyłka luźna', 2: 'Trzyma: zapas siły poślizgu wystarczający', 3: 'Luzuje do punktu neutralnego (siła stała przez czas LTS)',
   4: 'Dokręca krokami', 5: 'Przeciążenie: luzowanie do punktu neutralnego', 6: 'Dokręca krokami: zapas siły poślizgu za mały' };
 // fazy bazowania (w trybie 2 pole stanu regulatora niesie numer fazy)
@@ -524,7 +524,7 @@ function onTel(t) {
   if (t.f > st.peak) st.peak = t.f;
   if (cfg.thr !== undefined && t.f > cfg.thr) st.holdS += dtS;
   const dh = (t.flags & 64) ? dragAt(t.pos) : null;
-  samples.push({ w: now, td: t.t, f: t.f, tgt: t.mode === 1 && cfg.alg !== 2 ? cfg.tgt : null, pos: t.pos, duty: t.duty, bat: t.bat, mode: t.mode, reg: t.reg,
+  samples.push({ w: now, td: t.t, f: t.f, tgt: t.mode === 1 && cfg.alg !== 1 ? cfg.tgt : null, pos: t.pos, duty: t.duty, bat: t.bat, mode: t.mode, reg: t.reg,
     fh: dh ? dh.f : null, mk: markOn, flags: t.flags, err: t.err, raw: t.raw });
   if (samples.length > MAX_SAMPLES) samples.splice(0, samples.length - MAX_SAMPLES);
   alarmCheck(t);
@@ -721,20 +721,18 @@ function render() {
     const ms = $('modeSwitch'), mode = t.mode === 1 ? 'auto' : 'man';
     ms.querySelectorAll('button').forEach(b => { b.setAttribute('aria-checked', b.dataset.mode === mode); b.disabled = t.mode === 2; });
     $('manPanel').hidden = mode !== 'man'; $('autoPanel').hidden = mode !== 'auto';
-    // 1.20H: algorytm 2 nie ma wartości zadanej – suwak celu ukryty
+    // 1.21H: algorytm 1 (progowo-przyrostowy) nie ma wartości zadanej – suwak celu ukryty
     $('algSwitch').querySelectorAll('button').forEach(b => { b.setAttribute('aria-checked', String(+b.dataset.alg === cfg.alg)); b.disabled = t.mode === 2; });
-    document.querySelector('#autoPanel .tgt').hidden = cfg.alg === 2; $('tgtRange').hidden = cfg.alg === 2;
-    $('autoHelp').textContent = cfg.don === undefined ? 'Siła zadana.' : cfg.alg === 2 ?
-      'Algorytm nadążny: hamulec jest dokręcany tak, by szpula ślizgała się przy sile o ' + fmtF(cfg.mrg ?? 0.5) + ' większej od zmierzonej. ' +
+    document.querySelector('#autoPanel .tgt').hidden = cfg.alg === 1; $('tgtRange').hidden = cfg.alg === 1;
+    $('autoHelp').textContent = cfg.don === undefined ? 'Siła zadana.' : cfg.alg === 1 ?
+      'Algorytm progowo-przyrostowy: hamulec jest dokręcany tak, by szpula ślizgała się przy sile o ' + fmtF(cfg.mrg ?? 0.5) + ' większej od zmierzonej. ' +
       'Luzowanie do punktu neutralnego (' + (cfg.neu ?? 70) + '%' + (cfg.pn > 0 ? ' = ' + cfg.pn + ' imp.' : '') + '), gdy siła przez ' + (cfg.lts ?? 60) +
       ' s nie zmieni się o więcej niż ' + fmtF(cfg.ldf ?? 0.2) + ' albo przekroczy ' + fmtF(cfg.fmax) + '.' :
-      ((cfg.alg === 1 ? 'Siła zadana. Gdy siła wzrośnie do ' + fmtF(cfg.tgt + cfg.don) + ', hamulec jest luzowany krokami do ' + fmtF(cfg.tgt + cfg.doff) +
-        (cfg.fl > 0 ? ' (najwyżej do granicy luzowania)' : '') + '. Gdy siła spadnie do ' + fmtF(cfg.tgt - cfg.don) :
-      'Siła zadana. Powyżej celu hamulec jest luzowany' + ({ 0: ' regulatorem PI' }[cfg.alg] ?? '') + '. Gdy siła spadnie do ' + fmtF(cfg.tgt - cfg.don)) +
+      (('Siła zadana. Powyżej celu hamulec jest luzowany regulatorem PI. Gdy siła spadnie do ' + fmtF(cfg.tgt - cfg.don)) +
       ', hamulec jest dokręcany krokami do ' + fmtF(cfg.tgt - cfg.doff) + ', najpierw do ustawienia z chwili włączenia trybu' +
       ({ 0: '.', 1: ', a potem dalej (zgoda: zawsze).', 2: ', a dalej tylko wtedy, gdy szpula oddaje żyłkę.' }[cfg.zg] ?? '.'));
     const rs = $('regState');
-    rs.textContent = t.mode === 2 ? 'Bazowanie: ' + (HOME_TXT[t.reg] ?? '…') : (cfg.alg === 2 ? REG_TXT2 : REG_TXT)[t.reg] ?? '–';
+    rs.textContent = t.mode === 2 ? 'Bazowanie: ' + (HOME_TXT[t.reg] ?? '…') : (cfg.alg === 1 ? REG_TXT2 : REG_TXT)[t.reg] ?? '–';
     $('modeErr').textContent = t.mode === 2 ? 'Trwa bazowanie – ' + (HOME_TXT[t.reg] ?? '…') + ' STOP przerywa.' : (t.flags & 128) ? 'Bateria krytycznie niska – napęd wyłączony.' : '';
 
     // szacowana siła hamowania z położenia pokrętła
@@ -753,7 +751,7 @@ function render() {
       'siła hamowania ' + (dh.rel < 0 ? '< ' : dh.rel > 0 ? '> ' : '≈ ') + fmtF(dh.f) +
       ' · poślizg na belce ≈ ' + fmtF(dh.f * (cfg.kb ?? 0.91)) : '';
     $('hnHint').textContent = hnHint(+$('hnVal').value);
-    $('modelTxt').textContent = cfg.alg === 2 ? (dh ? 'Szpula ślizga się przy ≈ ' + fmtF(dh.f * (cfg.kb ?? 0.88)) + ' (dokręcany do siły zmierzonej + ' + fmtF(cfg.mrg ?? 0.5) + ')' : '') +
+    $('modelTxt').textContent = cfg.alg === 1 ? (dh ? 'Szpula ślizga się przy ≈ ' + fmtF(dh.f * (cfg.kb ?? 0.88)) + ' (dokręcany do siły zmierzonej + ' + fmtF(cfg.mrg ?? 0.5) + ')' : '') +
       (cfg.pn > 0 ? ' · punkt neutralny ' + cfg.pn + ' imp. (' + (cfg.neu ?? 70) + '%)' : '') :
       cfg.ps > 0 ? 'Model hamulca: cel ' + fmtF(cfg.tgt) + ' na belce ≈ pozycja ' + cfg.ps + ' imp.' +
       (posPct(cfg.ps, cfg) !== null ? ' (' + Math.round(posPct(cfg.ps, cfg)) + '%)' : '') + (cfg.fl > 0 ? ' · granica luzowania ' + cfg.fl + ' imp.' : '') :
@@ -809,8 +807,8 @@ function renderCfg() {
     const inp = $('set-' + s.id);
     if (inp && document.activeElement !== inp && typeof c[s.id] === 'number') inp.value = +c[s.id].toFixed(2);
   }
-  // 1.20H: algorytm 2 – bez wartości zadanej (ukrycie od razu po odczycie nastaw, nie dopiero po telemetrii)
-  document.querySelector('#autoPanel .tgt').hidden = c.alg === 2; $('tgtRange').hidden = c.alg === 2; $('legTgt').hidden = c.alg === 2;
+  // 1.21H: algorytm 1 – bez wartości zadanej (ukrycie od razu po odczycie nastaw, nie dopiero po telemetrii)
+  document.querySelector('#autoPanel .tgt').hidden = c.alg === 1; $('tgtRange').hidden = c.alg === 1; $('legTgt').hidden = c.alg === 1;
   $('algSwitch').querySelectorAll('button').forEach(b => b.setAttribute('aria-checked', String(+b.dataset.alg === c.alg)));
   const r = $('tgtRange');
   r.max = c.fmax; r.step = 0.05;
@@ -821,7 +819,7 @@ function renderCfg() {
 // ====================================================================
 //  Sterowanie: tryb, ruch ręczny, cel
 // ====================================================================
-// 1.20H: przełącznik algorytmu (komenda ALG); zmiana w trybie auto zaczyna algorytm od nowa przy tej samej nastawie
+// 1.21H: przełącznik algorytmu (komenda ALG): 1 – progowo-przyrostowy, 2 – PI; zmiana w trybie auto zaczyna algorytm od nowa przy tej samej nastawie
 $('algSwitch').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b || !st.cfg || +b.dataset.alg === st.cfg.alg) return;
   send('ALG ' + b.dataset.alg).then(() => setTimeout(readCfg, 300));
@@ -887,17 +885,17 @@ $('btnPeakReset').addEventListener('click', () => { st.peak = 0; st.holdS = 0; s
 const NUM_SETTINGS = [
   { id: 'fmax', cmd: 'FMAX', label: 'Siła maksymalna', help: 'W trybie automatycznym powyżej niej hamulec jest luzowany; w ręcznym tylko alarm', force: true, min: 0.2, max: 300 },
   { id: 'thr', cmd: 'THR', label: 'Próg napiętej żyłki', help: 'Poniżej progu regulator nie działa', force: true, min: 0, max: 50 },
-  { id: 'alg', cmd: 'ALG', label: 'Algorytm trybu automatycznego', help: '2 – nadążny (siła poślizgu o zapas ponad siłę zmierzoną, luzowanie do punktu neutralnego), 1 – dwustronny progowo-przyrostowy, 0 – luzowanie regulatorem PI', unit: '0, 1 lub 2', min: 0, max: 2, int: true },
-  { id: 'mrg', cmd: 'MRG', label: 'Zapas siły poślizgu (alg. 2)', help: 'Hamulec dokręcany tak, by szpula ślizgała się przy sile o tyle większej od zmierzonej', force: true, min: 0, max: 10 },
-  { id: 'neu', cmd: 'NEU', label: 'Punkt neutralny (alg. 2)', help: 'Położenie, do którego hamulec jest luzowany; 0% = pierwszy, 100% = ostatni punkt charakterystyki', unit: '%', min: 0, max: 100 },
-  { id: 'lts', cmd: 'LTS', label: 'Czas bez zmiany siły (alg. 2)', help: 'Po tylu sekundach bez zmiany siły o więcej niż próg hamulec jest luzowany do punktu neutralnego', unit: 's', min: 1, max: 3600, int: true },
-  { id: 'ldf', cmd: 'LDF', label: 'Próg zmiany siły (alg. 2)', help: 'Zmiana siły, która zeruje odliczanie czasu', force: true, min: 0.01, max: 10 },
-  { id: 'lht', cmd: 'LHT', label: 'Przerwa w dokręcaniu po luzowaniu (alg. 2)', help: 'Najdłuższy czas, przez który po luzowaniu hamulec nie jest dokręcany, jeśli siła nie rośnie', unit: 's', min: 0, max: 3600, int: true },
-  { id: 'kp', cmd: 'KP', label: 'Wzmocnienie Kp', help: 'Część proporcjonalna regulatora PI (tylko algorytm 0)', unit: '%/N', min: 0, max: 500 },
-  { id: 'ki', cmd: 'KI', label: 'Wzmocnienie Ki', help: 'Część całkująca regulatora PI (tylko algorytm 0)', unit: '%/(N·s)', min: 0, max: 500 },
+  { id: 'alg', cmd: 'ALG', label: 'Algorytm trybu automatycznego', help: '1 – progowo-przyrostowy (siła poślizgu o zapas ponad siłę zmierzoną, luzowanie do punktu neutralnego, bez wartości zadanej), 2 – regulator PI (z wartością zadaną)', unit: '1 lub 2', min: 1, max: 2, int: true },
+  { id: 'mrg', cmd: 'MRG', label: 'Zapas siły poślizgu (alg. 1)', help: 'Hamulec dokręcany tak, by szpula ślizgała się przy sile o tyle większej od zmierzonej', force: true, min: 0, max: 10 },
+  { id: 'neu', cmd: 'NEU', label: 'Punkt neutralny (alg. 1)', help: 'Położenie, do którego hamulec jest luzowany; 0% = pierwszy, 100% = ostatni punkt charakterystyki', unit: '%', min: 0, max: 100 },
+  { id: 'lts', cmd: 'LTS', label: 'Czas bez zmiany siły (alg. 1)', help: 'Po tylu sekundach bez zmiany siły o więcej niż próg hamulec jest luzowany do punktu neutralnego', unit: 's', min: 1, max: 3600, int: true },
+  { id: 'ldf', cmd: 'LDF', label: 'Próg zmiany siły (alg. 1)', help: 'Zmiana siły, która zeruje odliczanie czasu', force: true, min: 0.01, max: 10 },
+  { id: 'lht', cmd: 'LHT', label: 'Przerwa w dokręcaniu po luzowaniu (alg. 1)', help: 'Najdłuższy czas, przez który po luzowaniu hamulec nie jest dokręcany, jeśli siła nie rośnie', unit: 's', min: 0, max: 3600, int: true },
+  { id: 'kp', cmd: 'KP', label: 'Wzmocnienie Kp', help: 'Część proporcjonalna regulatora PI (tylko algorytm 2)', unit: '%/N', min: 0, max: 500 },
+  { id: 'ki', cmd: 'KI', label: 'Wzmocnienie Ki', help: 'Część całkująca regulatora PI (tylko algorytm 2)', unit: '%/(N·s)', min: 0, max: 500 },
   { id: 'maxd', cmd: 'MAXD', label: 'Maks. wypełnienie PWM', help: 'Ogranicza prędkość i moment silnika', unit: '%', min: 20, max: 100 },
-  { id: 'don', cmd: 'DON', label: 'Próg rozpoczęcia kroków', help: 'Dokręcanie zaczyna się, gdy siła spadnie o tyle poniżej celu, a luzowanie (algorytm 1), gdy wzrośnie o tyle powyżej', force: true, min: 0.02, max: 50 },
-  { id: 'doff', cmd: 'DOFF', label: 'Próg końca kroków', help: 'Seria kroków kończy się, gdy siła wróci do tej odległości od celu; mniejszy niż próg rozpoczęcia', force: true, min: 0, max: 50 },
+  { id: 'don', cmd: 'DON', label: 'Próg rozpoczęcia kroków', help: 'Algorytm 1: dokręcanie zaczyna się, gdy zapas siły poślizgu spadnie o tyle poniżej zapasu docelowego; algorytm 2: gdy siła spadnie o tyle poniżej celu', force: true, min: 0.02, max: 50 },
+  { id: 'doff', cmd: 'DOFF', label: 'Próg końca kroków', help: 'Seria kroków kończy się, gdy zapas (alg. 1) albo siła (alg. 2) wróci do tej odległości od wartości docelowej; mniejszy niż próg rozpoczęcia', force: true, min: 0, max: 50 },
   { id: 'step', cmd: 'STEP', label: 'Krok pokrętła', help: 'Zmiana położenia w jednym kroku (podstawa, gdy brak charakterystyki)', unit: 'imp.', min: 10, max: 20000 },
   { id: 'pause', cmd: 'PAUSE', label: 'Przerwa po kroku', help: 'Czas od zatrzymania silnika do kolejnego kroku', unit: 'ms', min: 0, max: 5000 },
   { id: 'slk', cmd: 'SLK', label: 'Próg poślizgu', help: 'Szpula oddaje żyłkę, gdy siła ≥ ta część szacowanej siły hamowania', unit: '× siła hamowania', min: 0.5, max: 1.2 },
