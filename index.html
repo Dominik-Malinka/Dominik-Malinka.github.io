@@ -359,8 +359,8 @@ function toast(msg, kind = '') {
   setTimeout(() => t.remove(), kind === 'e' ? 6000 : 3500);
 }
 // wersja strony (widoczna pod przyciskiem „Połącz”), pozwala sprawdzić, czy telefon nie trzyma starej kopii
-const APP_VER = '1.23H';
-const FW_REQ = '1.14H';   // wersja programu mikrokontrolera, z którą współpracuje ta strona
+const APP_VER = '1.24H';
+const FW_REQ = '1.15H';   // wersja programu mikrokontrolera, z którą współpracuje ta strona
 $('appVer').textContent = 'Wersja strony ' + APP_VER;
 // błędy skryptu pokazywane na ekranie zamiast cichego zatrzymania
 window.addEventListener('error', e => toast('Błąd strony: ' + e.message, 'e'));
@@ -466,7 +466,7 @@ const MAX_SAMPLES = 72000; // 1 h przy 20 Hz
 const REG_TXT = { 0: '–', 1: 'Czuwa: żyłka luźna', 2: 'Trzyma: siła w granicach celu', 3: 'Luzuje hamulec: siła powyżej celu',
   4: 'Dokręca krokami do ustawienia z chwili włączenia trybu', 5: 'Przeciążenie: luzowanie awaryjne', 6: 'Dokręca krokami ponad ustawienie: siła poniżej progu' };
 // 1.21H: opisy stanów dla algorytmu 1 – progowo-przyrostowego (bez wartości zadanej)
-const REG_TXT2 = { 0: '–', 1: 'Czuwa: żyłka luźna', 2: 'Trzyma: zapas siły poślizgu wystarczający', 3: 'Luzuje do punktu neutralnego (siła stała przez czas LTS)',
+const REG_TXT2 = { 0: '–', 1: 'Czuwa: żyłka luźna', 2: 'Trzyma: zapas siły poślizgu wystarczający', 3: 'Luzuje: siła spadła (krokami) albo była stała przez czas LTS (do punktu neutralnego)',
   4: 'Dokręca krokami', 5: 'Przeciążenie: luzowanie do punktu neutralnego', 6: 'Dokręca krokami: zapas siły poślizgu za mały' };
 // fazy bazowania (w trybie 2 pole stanu regulatora niesie numer fazy)
 const HOME_TXT = { 1: 'luzowanie do lewego oporu (zero).', 2: 'postój.', 3: 'dokręcanie do prawego oporu (limit górny).', 4: 'powrót do ustawienia sprzed bazowania.' };
@@ -476,7 +476,7 @@ let markOn = false;
 // zwraca { f, rel } – rel: -1 poniżej zmierzonego zakresu, 0 w zakresie, 1 powyżej; null bez charakterystyki
 // 1.19H: punkty używane w sterowaniu – siły po korekcie monotonicznej (dmc), gdy program je podaje
 function dmUsed(c) { return Array.isArray(c.dmc) && c.dmc.length === c.dm.length ? c.dm.map((p, i) => [p[0], c.dmc[i]]) : c.dm; }
-// 1.19H: skala położenia – 0% w pierwszym punkcie charakterystyki, 100% w ostatnim punkcie części rosnącej (p0, p100);
+// 1.19H: skala położenia z pól p0, p100 programu (od 1.15H: 0% = zero 0 imp., 100% = maksimum PMAX);
 // bez nich jak dotąd: 0…limit górny. Zwraca null, gdy skali nie ma.
 function posPct(pos, c = st.cfg || {}) {
   if (c.p0 >= 0 && c.p100 > c.p0) return (pos - c.p0) / (c.p100 - c.p0) * 100;
@@ -727,7 +727,8 @@ function render() {
     $('autoHelp').textContent = cfg.don === undefined ? 'Siła zadana.' : cfg.alg === 1 ?
       'Algorytm progowo-przyrostowy: hamulec jest dokręcany tak, by szpula ślizgała się przy sile o ' + fmtF(cfg.mrg ?? 0.5) + ' większej od zmierzonej. ' +
       'Luzowanie do punktu neutralnego (' + (cfg.neu ?? 70) + '%' + (cfg.pn > 0 ? ' = ' + cfg.pn + ' imp.' : '') + '), gdy siła przez ' + (cfg.lts ?? 60) +
-      ' s nie zmieni się o więcej niż ' + fmtF(cfg.ldf ?? 0.2) + ' albo przekroczy ' + fmtF(cfg.fmax) + '.' :
+      ' s nie zmieni się o więcej niż ' + fmtF(cfg.ldf ?? 0.2) + ' albo przekroczy ' + fmtF(cfg.fmax) + '.' +
+      (cfg.lz > 0 ? ' Gdy siła spada, a zapas przekracza ' + fmtF((cfg.mrg ?? 0.5) + cfg.lz) + ' przez ' + (cfg.lzt ?? 2) + ' s, hamulec luzuje krokami (nie niżej niż punkt neutralny).' : '') :
       (('Siła zadana. Powyżej celu hamulec jest luzowany regulatorem PI. Gdy siła spadnie do ' + fmtF(cfg.tgt - cfg.don)) +
       ', hamulec jest dokręcany krokami do ' + fmtF(cfg.tgt - cfg.doff) + ', najpierw do ustawienia z chwili włączenia trybu' +
       ({ 0: '.', 1: ', a potem dalej (zgoda: zawsze).', 2: ', a dalej tylko wtedy, gdy szpula oddaje żyłkę.' }[cfg.zg] ?? '.'));
@@ -742,7 +743,7 @@ function render() {
       !(t.flags & 64) ? '(ustal zero pokrętła)' : (cfg.dm && cfg.dm.length >= 2) ? '(charakterystyka niepoprawna)' : '(brak charakterystyki – Ustawienia)';
 
     // pozycja
-    const q = (t.flags & 64) ? posPct(t.pos, cfg) : null;   // 1.19H: 0% = pierwszy, 100% = ostatni punkt charakterystyki
+    const q = (t.flags & 64) ? posPct(t.pos, cfg) : null;   // 1.24H: 0% = zero (0 imp.), 100% = maksimum
     const lim = q !== null && ((cfg.p0 >= 0 && cfg.p100 > cfg.p0) || (t.flags & 4));
     $('posTxt').textContent = t.pos + ' imp.' + (lim ? ' (' + Math.round(q) + '%)' : '');
     $('posBar').value = lim ? Math.min(100, Math.max(0, q)) : 0;
@@ -888,9 +889,11 @@ const NUM_SETTINGS = [
   { id: 'thr', cmd: 'THR', label: 'Próg napiętej żyłki', help: 'Poniżej progu regulator nie działa', force: true, min: 0, max: 50 },
   { id: 'alg', cmd: 'ALG', label: 'Algorytm trybu automatycznego', help: '1 – progowo-przyrostowy (siła poślizgu o zapas ponad siłę zmierzoną, luzowanie do punktu neutralnego, bez wartości zadanej), 2 – regulator PI (z wartością zadaną)', unit: '1 lub 2', min: 1, max: 2, int: true },
   { id: 'mrg', cmd: 'MRG', label: 'Zapas siły poślizgu (alg. 1)', help: 'Hamulec dokręcany tak, by szpula ślizgała się przy sile o tyle większej od zmierzonej', force: true, min: 0, max: 10 },
-  { id: 'neu', cmd: 'NEU', label: 'Punkt neutralny (alg. 1)', help: 'Położenie, do którego hamulec jest luzowany; 0% = pierwszy, 100% = ostatni punkt charakterystyki', unit: '%', min: 0, max: 100 },
+  { id: 'neu', cmd: 'NEU', label: 'Punkt neutralny (alg. 1)', help: 'Położenie, do którego hamulec jest luzowany; 0% = zero (0 imp.), 100% = maksimum', unit: '%', min: 0, max: 100 },
   { id: 'lts', cmd: 'LTS', label: 'Czas bez zmiany siły (alg. 1)', help: 'Po tylu sekundach bez zmiany siły o więcej niż próg hamulec jest luzowany do punktu neutralnego', unit: 's', min: 1, max: 3600, int: true },
   { id: 'ldf', cmd: 'LDF', label: 'Próg zmiany siły (alg. 1)', help: 'Zmiana siły, która zeruje odliczanie czasu', force: true, min: 0.01, max: 10 },
+  { id: 'lz', cmd: 'LZ', label: 'Delikatne luzowanie: nadmiar zapasu (alg. 1)', help: 'Gdy siła spada i zapas siły poślizgu przekracza zapas MRG o tyle, hamulec luzuje krokami (nie niżej niż punkt neutralny); 0 wyłącza', force: true, min: 0, max: 10 },
+  { id: 'lzt', cmd: 'LZT', label: 'Delikatne luzowanie: czas (alg. 1)', help: 'Jak długo nadmiar zapasu musi trwać przed każdym krokiem luzowania', unit: 's', min: 1, max: 600, int: true },
   { id: 'lht', cmd: 'LHT', label: 'Przerwa w dokręcaniu po luzowaniu (alg. 1)', help: 'Najdłuższy czas, przez który po luzowaniu hamulec nie jest dokręcany, jeśli siła nie rośnie', unit: 's', min: 0, max: 3600, int: true },
   { id: 'kp', cmd: 'KP', label: 'Wzmocnienie Kp', help: 'Część proporcjonalna regulatora PI (tylko algorytm 2)', unit: '%/N', min: 0, max: 500 },
   { id: 'ki', cmd: 'KI', label: 'Wzmocnienie Ki', help: 'Część całkująca regulatora PI (tylko algorytm 2)', unit: '%/(N·s)', min: 0, max: 500 },
