@@ -359,8 +359,8 @@ function toast(msg, kind = '') {
   setTimeout(() => t.remove(), kind === 'e' ? 6000 : 3500);
 }
 // wersja strony (widoczna pod przyciskiem „Połącz”), pozwala sprawdzić, czy telefon nie trzyma starej kopii
-const APP_VER = '1.25H';
-const FW_REQ = '1.16H';   // wersja programu mikrokontrolera, z którą współpracuje ta strona
+const APP_VER = '1.26H';
+const FW_REQ = '1.17H';   // wersja programu mikrokontrolera, z którą współpracuje ta strona
 $('appVer').textContent = 'Wersja strony ' + APP_VER;
 // błędy skryptu pokazywane na ekranie zamiast cichego zatrzymania
 window.addEventListener('error', e => toast('Błąd strony: ' + e.message, 'e'));
@@ -391,7 +391,7 @@ const CODES = {
   2: ['Telefon połączony z urządzeniem'],
   3: ['Telefon rozłączony', v => 'kod BLE ' + v],
   4: ['Tryb ręczny', v => WHY_MAN[v] ?? ''],
-  5: ['Tryb automatyczny', v => v < 0 ? 'algorytm progowo-przyrostowy' : 'cel ' + fmtF(v / 100)],
+  5: ['Tryb automatyczny', v => v === -2 ? 'algorytm 2 · PI nadążny' : v < 0 ? 'algorytm 1 · progowo-przyrostowy' : 'cel ' + fmtF(v / 100)],
   6: ['Zapisano punkt charakterystyki hamulca', v => fmtF(v / 100)],
   7: ['Bazowanie zakończone', v => v > 0 ? 'zakres pokrętła 0–' + v + ' imp.' : 'zero pokrętła ustalone'],
   8: ['Odpowiedź na PING', v => 'nr ' + v],
