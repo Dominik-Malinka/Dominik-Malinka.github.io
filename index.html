@@ -359,8 +359,8 @@ function toast(msg, kind = '') {
   setTimeout(() => t.remove(), kind === 'e' ? 6000 : 3500);
 }
 // wersja strony (widoczna pod przyciskiem „Połącz”), pozwala sprawdzić, czy telefon nie trzyma starej kopii
-const APP_VER = '1.27H';
-const FW_REQ = '1.18H';   // wersja programu mikrokontrolera, z którą współpracuje ta strona
+const APP_VER = '1.28H';
+const FW_REQ = '1.19H';   // wersja programu mikrokontrolera, z którą współpracuje ta strona
 $('appVer').textContent = 'Wersja strony ' + APP_VER;
 // błędy skryptu pokazywane na ekranie zamiast cichego zatrzymania
 window.addEventListener('error', e => toast('Błąd strony: ' + e.message, 'e'));
