@@ -221,7 +221,7 @@ footer {
   <span class="sp"></span><button id="btnPause">Pauza</button> <button id="btnCsv">CSV</button></div>
   <div class="panel">
   <canvas id="chart"></canvas>
-  <div class="legend"><span><i class="sw" style="--c: var(--c-force)"></i>siła na żyłce</span><span id="legTgt"><i class="sw" style="--c: var(--c-target)"></i>cel (tryb automatyczny, alg. 2 – PI)</span><span><i class="sw dash" style="--c: var(--err)"></i>siła maksymalna</span><span><i class="sw dash" style="--c: var(--mute)"></i>szacowana siła hamowania</span><span><i class="sw box" style="--c: var(--c-mark)"></i>znacznik</span></div>
+  <div class="legend"><span><i class="sw" style="--c: var(--c-force)"></i>siła na żyłce</span><span id="legTgt"><i class="sw" style="--c: var(--c-target)"></i>cel (tryb automatyczny, alg. 2 – PI)</span><span><i class="sw dash" style="--c: var(--err)"></i>siła maksymalna</span><span><i class="sw dash" style="--c: var(--mute)"></i>szacowana siła poślizgu na belce (KB × siła hamowania)</span><span><i class="sw box" style="--c: var(--c-mark)"></i>znacznik</span></div>
   </div>
   <div class="panel">
   <h3>Położenie pokrętła, imp.</h3>
@@ -525,7 +525,7 @@ function onTel(t) {
   if (cfg.thr !== undefined && t.f > cfg.thr) st.holdS += dtS;
   const dh = (t.flags & 64) ? dragAt(t.pos) : null;
   samples.push({ w: now, td: t.t, f: t.f, tgt: t.mode === 1 && cfg.alg !== 1 ? cfg.tgt : null, pos: t.pos, duty: t.duty, bat: t.bat, mode: t.mode, reg: t.reg,
-    fh: dh ? dh.f : null, mk: markOn, flags: t.flags, err: t.err, raw: t.raw });
+    fh: dh ? dh.f : null, fs: dh ? dh.f * (cfg.kb ?? 0.88) : null, mk: markOn, flags: t.flags, err: t.err, raw: t.raw });
   if (samples.length > MAX_SAMPLES) samples.splice(0, samples.length - MAX_SAMPLES);
   alarmCheck(t);
   scheduleRender();
@@ -1010,11 +1010,11 @@ $('btnCsv').addEventListener('click', () => {
   // 1.12H: dodane kolumny czas_urzadzenia_ms (zegar mikrokontrolera, zgodny ze strumieniem USB) i stan_regulatora
   // 1.14H: na końcu kolumny z ramki Tel (flagi, kod błędu, odczyt HX711, kod stanu regulatora) i numer próby skokowej;
   //        razem z sesją zapisywany jest dziennik, nastawy i wyniki badań z tym samym znacznikiem czasu w nazwie
-  const rows = ['czas;t_s;czas_urzadzenia_ms;sila_N;cel_N;pozycja_imp;pwm_proc;stan_regulatora;bateria_V;tryb;sila_hamowania_N;znacznik;flagi;kod_bledu;odczyt_raw;stan_reg_kod'];
+  const rows = ['czas;t_s;czas_urzadzenia_ms;sila_N;cel_N;pozycja_imp;pwm_proc;stan_regulatora;bateria_V;tryb;sila_hamowania_N;znacznik;flagi;kod_bledu;odczyt_raw;stan_reg_kod;sila_poslizgu_belka_N'];   // 1.24H: ostatnia kolumna = KB × siła hamowania
   const w0 = samples[0].w;
   for (const s of samples) rows.push([new Date(s.w).toISOString(), ((s.w - w0) / 1000).toFixed(2).replace('.', ','), s.td ?? '', s.f.toFixed(2).replace('.', ','),
     s.tgt == null ? '' : s.tgt.toFixed(2).replace('.', ','), s.pos, s.duty, regCsv(s), s.bat.toFixed(3).replace('.', ','), ['reczny', 'auto', 'bazowanie'][s.mode] ?? s.mode,
-    s.fh == null ? '' : s.fh.toFixed(2).replace('.', ','), s.mk ? 1 : 0, s.flags ?? '', s.err ?? '', s.raw ?? '', s.reg ?? ''].join(';'));
+    s.fh == null ? '' : s.fh.toFixed(2).replace('.', ','), s.mk ? 1 : 0, s.flags ?? '', s.err ?? '', s.raw ?? '', s.reg ?? '', s.fs == null ? '' : s.fs.toFixed(2).replace('.', ',')].join(';'));
   const ts = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
   const files = [['hamulec_sesja_' + ts + '.csv', rows.join('\n')], ['hamulec_logi_' + ts + '.csv', logsCsv()]];
   if (st.cfg) files.push(['hamulec_nastawy_' + ts + '.csv', cfgCsv()]);
@@ -1068,8 +1068,8 @@ function drawChart() {
     ctx.fillRect(xa, P.t, Math.max(1, xb - xa), ph);
   }
   ctx.setLineDash([3, 4]); ctx.strokeStyle = col('--mute'); ctx.lineWidth = 1.5; ctx.beginPath(); let penH = false;
-  for (let i = i0; i < i1; i++) { const s = samples[i]; if (s.fh == null) { penH = false; continue; }
-    const x = X(s.w), y = Y(s.fh); penH ? ctx.lineTo(x, y) : ctx.moveTo(x, y); penH = true; }
+  for (let i = i0; i < i1; i++) { const s = samples[i]; if (s.fs == null) { penH = false; continue; }   // 1.24H: siła poślizgu na belce
+    const x = X(s.w), y = Y(s.fs); penH ? ctx.lineTo(x, y) : ctx.moveTo(x, y); penH = true; }
   ctx.stroke();
 
   // siła maksymalna
