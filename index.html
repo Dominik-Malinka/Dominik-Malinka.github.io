@@ -902,6 +902,7 @@ const NUM_SETTINGS = [
   { id: 'doff', cmd: 'DOFF', label: 'Próg końca kroków', help: 'Seria kroków kończy się, gdy zapas (alg. 1) albo siła (alg. 2) wróci do tej odległości od wartości docelowej; mniejszy niż próg rozpoczęcia', force: true, min: 0, max: 50 },
   { id: 'step', cmd: 'STEP', label: 'Krok pokrętła', help: 'Zmiana położenia w jednym kroku (podstawa, gdy brak charakterystyki)', unit: 'imp.', min: 10, max: 20000 },
   { id: 'pause', cmd: 'PAUSE', label: 'Przerwa po kroku', help: 'Czas od zatrzymania silnika do kolejnego kroku', unit: 'ms', min: 0, max: 5000 },
+  { id: 'kb', cmd: 'KB', label: 'Współczynnik KB', help: 'Siła poślizgu na belce = KB × siła hamowania z charakterystyki', unit: '×', min: 0.5, max: 1.2 },   // 1.24H
   { id: 'slk', cmd: 'SLK', label: 'Próg poślizgu', help: 'Szpula oddaje żyłkę, gdy siła ≥ ta część szacowanej siły hamowania', unit: '× siła hamowania', min: 0.5, max: 1.2 },
 ];
 $('numSettings').innerHTML = NUM_SETTINGS.map(s => `
